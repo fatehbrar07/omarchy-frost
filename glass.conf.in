@@ -1,0 +1,43 @@
+general {
+    gaps_in = 6
+    gaps_out = 12
+    border_size = 1
+    col.active_border = rgba(fff2eccc) rgba(bab0d859) rgba(ffe4d594) 55deg
+    col.inactive_border = rgba(e5d9ff36)
+}
+decoration {
+    rounding = 18
+    rounding_power = 2.6
+    blur {
+        enabled = true
+        size = @SIZE@
+        passes = 3
+        new_optimizations = true
+        xray = false
+        contrast = 1.04
+        brightness = 0.83
+        noise = 0.015
+        vibrancy = 0.23
+        vibrancy_darkness = 0.3
+        popups = true
+    }
+    shadow {
+        enabled = true
+        range = 24
+        render_power = 3
+        color = rgba(130e2060)
+    }
+}
+windowrule = opacity @ALPHA@, match:class .*
+animations {
+    bezier = frostEase, 0.2, 0.9, 0.28, 1
+    bezier = frostExit, 0.4, 0, 0.8, 0.35
+    animation = windowsIn, 1, 3.4, frostEase, popin 94%
+    animation = windowsOut, 1, 1.8, frostExit, popin 96%
+    animation = windowsMove, 1, 3.6, frostEase
+    animation = fadeIn, 1, 2.3, frostEase
+    animation = fadeOut, 1, 1.6, frostExit
+    animation = fadeSwitch, 1, 2.2, frostEase
+    animation = border, 1, 2.8, frostEase
+    animation = workspaces, 1, 3.8, frostEase, slidefade 14%
+}

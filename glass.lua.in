@@ -1,0 +1,36 @@
+-- Rendered by Frost. The three alpha values cover focused, unfocused and fullscreen.
+local light = o and o.software_rendering_defaults and o.software_rendering_defaults()
+local deco = { rounding = 18, rounding_power = 2.6 }
+if not light and not package.loaded["no-animations"] then
+  deco.blur = {
+    enabled = true, size = @SIZE@, passes = 3, new_optimizations = true,
+    xray = false, contrast = 1.04, brightness = 0.83, noise = 0.015,
+    vibrancy = 0.23, vibrancy_darkness = 0.3, popups = true,
+  }
+  deco.shadow = { enabled = true, range = 24, render_power = 3, color = "rgba(130e2060)" }
+end
+hl.config({
+  general = {
+    gaps_in = 6, gaps_out = 12, border_size = 1,
+    col = {
+      active_border = { colors = { "rgba(fff2eccc)", "rgba(bab0d859)", "rgba(ffe4d594)" }, angle = 55 },
+      inactive_border = "rgba(e5d9ff36)",
+    },
+  },
+  decoration = deco,
+})
+hl.window_rule({ match = { class = ".*" }, opacity = "@ALPHA@" })
+
+hl.curve("frostEase", { type = "bezier", points = { { 0.2, 0.9 }, { 0.28, 1 } } })
+hl.curve("frostExit", { type = "bezier", points = { { 0.4, 0 }, { 0.8, 0.35 } } })
+local function motion(leaf, speed, style, curve)
+  hl.animation({ leaf = leaf, enabled = true, speed = speed, bezier = curve or "frostEase", style = style })
+end
+motion("windowsIn", 3.4, "popin 94%")
+motion("windowsOut", 1.8, "popin 96%", "frostExit")
+motion("windowsMove", 3.6)
+motion("fadeIn", 2.3)
+motion("fadeOut", 1.6, nil, "frostExit")
+motion("fadeSwitch", 2.2)
+motion("border", 2.8)
+motion("workspaces", 3.8, "slidefade 14%")

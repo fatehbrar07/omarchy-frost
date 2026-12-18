@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "frost.glass",
+  "name": "Frost",
+  "version": "1.0.0",
+  "description": "Frosted app windows, soft corners and fluid workspace transitions.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "Frost.qml" },
+  "barWidget": {
+    "displayName": "Frost",
+    "description": "Cycle glass profiles or restore the desktop.",
+    "category": "Appearance",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

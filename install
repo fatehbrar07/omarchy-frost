@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Local package installer. A Git-hosted copy can also use omarchy plugin add.
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+id=frost.glass
+target="$HOME/.config/omarchy/plugins/$id"
+files=(manifest.json Frost.qml glass.lua.in glass.conf.in frost)
+if [[ ${1:-} == --remove ]]; then
+  ./frost off
+  if [[ -f $target/.frost-local && ! -L $target && ! -d $target/.git ]]; then
+    omarchy-plugin-remove "$id" --yes
+  fi
+  exit 0
+fi
+if (( $# )); then echo "Usage: ./install [--remove]" >&2; exit 2; fi
+./frost status >/dev/null
+: "${HYPRLAND_INSTANCE_SIGNATURE:?Run this from your Omarchy desktop}"
+if command -v omarchy-plugin-validate >/dev/null; then
+  if [[ -L $target || ( -e $target && ! -f $target/.frost-local ) ]]; then
+    echo "Existing plugin at $target. Leaving it untouched." >&2
+    exit 1
+  fi
+  mkdir -p -- "$(dirname "$target")"
+  stage=$(mktemp -d "$HOME/.config/omarchy/plugins/.frost.XXXXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  cp -- "${files[@]}" "$stage/"
+  touch "$stage/.frost-local"
+  omarchy-plugin-validate "$stage"
+  if [[ -d $target ]]; then
+    for file in "${files[@]}"; do mv -fT "$stage/$file" "$target/$file"; done
+  else
+    mv -T "$stage" "$target"
+  fi
+  omarchy-shell shell rescanPlugins >/dev/null
+  for ((i=0; i<40; i++)); do
+    if omarchy-plugin-list --json | jq -e --arg id "$id" 'any(.[]; .id == $id)' >/dev/null; then
+      break
+    fi
+    sleep 0.05
+  done
+  omarchy-plugin-enable "$id" --section right
+fi
+./frost frost
+echo "Frost is active. Run ./frost off to restore your previous settings."

@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Switch Omarchy glass profiles without editing the main compositor config."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parent
+HOME = Path.home()
+PROFILES = {
+    # Focused opacity, unfocused opacity, blur size
+    "frost": (0.80, 0.74, 5),
+    "mist": (0.69, 0.64, 4),
+    "ink": (0.93, 0.89, 6),
+}
+HELPER = "omarchy-hyprland-window-transparency"
+MODES = ("opaque", "transparent", "glassy")
+
+
+def run(*args):
+    result = subprocess.run(args, text=True, capture_output=True, timeout=20)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or result.stdout.strip() or f"{args[0]} failed")
+    return result.stdout.strip()
+
+
+def locate():
+    config = Path(os.getenv("XDG_CONFIG_HOME") or HOME / ".config") / "hypr"
+    state = HOME / ".local/state"
+    lua = config / "hyprland.lua"
+    conf = config / "hyprland.conf"
+    if lua.is_file() and re.search(r'(?m)^\s*require\s*\(?\s*["\x27]default\.hypr\.toggles["\x27]', lua.read_text()):
+        state = Path(os.getenv("XDG_STATE_HOME") or state)
+        kind = "lua"
+    elif conf.is_file() and re.search(r"(?m)^\s*source\s*=\s*~/.local/state/omarchy/toggles/hypr/\*\.conf", conf.read_text()):
+        kind = "conf"
+    else:
+        raise RuntimeError("No standard Omarchy toggle loader found in " + str(config))
+    return state / "omarchy/toggles/hypr" / ("zz-frost." + kind)
+
+
+def render(kind, profile, previous):
+    active, inactive, size = PROFILES[profile]
+    alpha = f"{active} override {inactive} override 1 override"
+    comment = "--" if kind == "lua" else "#"
+    body = (ROOT / f"glass.{kind}.in").read_text()
+    header = f"{comment} frost.glass {profile} {previous}\n"
+    return header + body.replace("@ALPHA@", alpha).replace("@SIZE@", str(size))
+
+
+def read(path):
+    if path.is_symlink():
+        raise RuntimeError(f"Refusing symlink: {path}")
+    if not path.exists():
+        return "off", "none", None
+    data = path.read_text()
+    header = re.fullmatch(r"(?:--|#) frost\.glass (\w+) (\w+)", data.partition("\n")[0])
+    if not header or header[1] not in PROFILES or header[2] not in (*MODES, "none"):
+        raise RuntimeError(f"Unrecognized file, leaving it untouched: {path}")
+    return header[1], header[2], data
+
+
+def write(path, data):
+    if data is None:
+        path.unlink(missing_ok=True)
+        return
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+        try:
+            tmp.write(data)
+            tmp.close()
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
+def reload_config():
+    if run("hyprctl", "reload").lower() != "ok":
+        raise RuntimeError("Hyprland refused the reload")
+    # Reload is scheduled on the compositor's event loop.
+    time.sleep(0.25)
+
+
+def errors():
+    return set(json.loads(run("hyprctl", "-j", "configerrors")))
+
+
+def apply(path, action):
+    old, previous, backup = read(path)
+    if action == "status":
+        return old
+    if action == "cycle":
+        choices = ["off", *PROFILES]
+        action = choices[(choices.index(old) + 1) % len(choices)]
+    if action == "toggle":
+        action = "frost" if old == "off" else "off"
+    if action == old == "off":
+        return old
+
+    kind = path.suffix[1:]
+    live = bool(os.getenv("HYPRLAND_INSTANCE_SIGNATURE"))
+    if not live and action != "off":
+        raise RuntimeError("Run Frost in an Omarchy Hyprland session.")
+    if action != "off" and (path.parent / "no-animations.lua").exists():
+        raise RuntimeError("Turn on Animations in Omarchy Appearance to enable blur.")
+    baseline = errors() if live else set()
+
+    # Omarchy 4 coordinates GTK and terminal blur with its Glassy mode.
+    mode = "none"
+    if kind == "lua" and shutil.which(HELPER) and (previous != "none" or action != "off"):
+        mode = run(HELPER)
+        if mode not in MODES:
+            raise RuntimeError("Unknown Omarchy transparency mode")
+        if old == "off" or (action != "off" and mode != "glassy"):
+            previous = mode
+    desired = previous if action == "off" and mode == "glassy" else mode
+    if action != "off" and mode != "none":
+        desired = "glassy"
+    data = None if action == "off" else render(kind, action, previous)
+    try:
+        write(path, data)
+        if desired != mode:
+            run(HELPER, desired)
+        if live:
+            reload_config()
+            new_errors = errors() - baseline
+            if new_errors:
+                raise RuntimeError("\n".join(sorted(new_errors)))
+            if data and json.loads(run("hyprctl", "-j", "getoption", "decoration:rounding")).get("int") != 18:
+                raise RuntimeError("Frost was not loaded or another rule overrides its corners.")
+    except BaseException:
+        write(path, backup)
+        if desired != mode:
+            run(HELPER, mode)
+        if live:
+            reload_config()
+        raise
+    return action
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=[*PROFILES, "status", "cycle", "toggle", "off", "print"])
+    parser.add_argument("--format", choices=["lua", "conf"], default="lua")
+    parser.add_argument("--profile", choices=PROFILES, default="frost")
+    args = parser.parse_args()
+    if args.action == "print":
+        print(render(args.format, args.profile, "none"), end="")
+        return
+    path = locate()
+    if args.action == "status":
+        print(apply(path, "status"))
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = os.open(path.parent, os.O_DIRECTORY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        print(apply(path, args.action))
+    finally:
+        os.close(lock)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+        sys.exit(f"Frost: {exc}")
