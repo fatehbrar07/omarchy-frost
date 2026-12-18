@@ -1,8 +1,17 @@
-# Frost for Omarchy
+# Frost Liquid for Omarchy
 
 Frost gives tiled and floating apps a blurred backdrop, 18 px continuous corners, a one-pixel champagne and lavender rim, and soft shadows. Windows ease in from 94% scale, settle when moved, and fade out on close. Workspace changes slide a short distance while fading.
 
-## Install
+## Full desktop on Omarchy 4.6.1
+
+Extract the archive, open a terminal inside the extracted directory, and run `./liquid` as your usual desktop user. Keep this directory for restoration. The full installer uses Omarchy's native theme switch, which can refresh running apps. It installs the Frost button, selects the Vesper wallpaper and coordinates the bar, dock shelf, launcher, menus, notifications, authentication dialogs and lock screen with a plum and champagne palette. Omarchy's templates propagate the palette to supported apps, including terminals, VS Code, Neovim, T3 Code and Obsidian. Dock visibility and pinned apps stay as you set them.
+
+- Run `./frost mist` for more transparency or `./frost ink` for higher contrast. The button controls window effects. Its Off state leaves the palette and shell settings in place.
+- Run `./liquid restore` to return to the saved theme, previous window profile and bar and dock backgrounds. Later changes away from Glassy are preserved. The restore command uses Omarchy's theme switch and reselects the saved wallpaper if its original symlink target exists. It leaves the theme and button installed for reuse. Run `./install --remove` afterwards to remove the button and window effects. Remove Frost Liquid from Omarchy's theme picker only after switching away.
+- Recovery data lives in `~/.local/state/omarchy/frost-liquid.json`. The installer refuses a second activation until you restore. If an installation fails after the widget is copied, the button may remain installed. The theme is stored under `~/.config/omarchy/themes/frost-liquid`. Existing locally installed theme files are reused.
+- Open [preview.html](preview.html) locally to compare the profiles. This interactive approximation uses illustrative icons and CSS blur. The included AI-generated painting is 1672 × 941, below Omarchy's recommended 1920 × 1080. Choose a larger wallpaper from the desktop if needed.
+
+## Window effects only
 
 Extract the archive and run this from the extracted folder in a terminal on the Omarchy desktop, as your normal user.
 
@@ -23,7 +32,7 @@ Omarchy 3.8 with Hyprland 0.53–0.54 gets the same window effects and terminal 
 | `./frost status` | | | Show the selected profile |
 | `./frost off` | | | Remove the override and restore the previous mode |
 
-Fullscreen opacity is set to 100% in every profile. A dark app theme and a wallpaper with distinct light and dark areas work best. Hyprland applies opacity to each entire window, including text, images and video. It cannot independently restyle an app's internal sidebars, buttons or panels. Apps that suppress blur, draw their own transparent surfaces or use special window rules can look different. This does not replace your wallpaper, bar theme or lock screen.
+Fullscreen opacity is set to 100% in every profile. A dark app theme and a wallpaper with distinct light and dark areas work best. Hyprland applies opacity to each entire window, including text, images and video. It cannot independently restyle an app's internal sidebars, buttons or panels. Apps that suppress blur, draw their own transparent surfaces or use special window rules can look different. The window-only installer leaves your wallpaper, bar theme and lock screen unchanged.
 
 ## Restore or remove
 

@@ -109,6 +109,44 @@ if test $# -eq 0; then cat "$HOME/mode"; else printf %s "$1" > "$HOME/mode"; fi"
         self.cli("off", fail=True)
         self.assertTrue(self.lua.is_symlink())
 
+    def desktop(self):
+        current = self.home / ".local/state/omarchy/current"
+        current.mkdir(parents=True)
+        (current / "theme.name").write_text("tokyo-night")
+        self.stub("omarchy-theme-set", 'echo "$1" > "$HOME/.local/state/omarchy/current/theme.name"')
+        for tool, initial in [("omarchy-bar", "opaque"), ("omarchy-dock", "auto")]:
+            (current / tool).write_text(initial)
+            self.stub(tool, """
+file="$HOME/.local/state/omarchy/current/${0##*/}"
+if [ "$#" -eq 1 ]; then cat "$file"; exit; fi
+printf %s "$2" > "$file"
+if [ "${0##*/}" = omarchy-dock ] && [ "$2" = glassy ] && [ -e "$HOME/reject-dock" ]; then exit 1; fi
+""")
+        return current
+
+    def test_full_desktop(self):
+        current = self.desktop()
+        self.cli("ink")
+        self.cli(name="liquid")
+        self.assertEqual((current / "theme.name").read_text().strip(), "frost-liquid")
+        self.assertEqual((current / "omarchy-dock").read_text(), "glassy")
+        self.cli(name="liquid", fail=True)
+        (current / "omarchy-bar").write_text("none")
+        self.cli("restore", name="liquid")
+        self.assertEqual((current / "omarchy-bar").read_text(), "none")
+        self.assertEqual((current / "omarchy-dock").read_text(), "auto")
+        self.assertEqual((current / "theme.name").read_text().strip(), "tokyo-night")
+        self.assertEqual(self.cli("status"), "ink")
+
+    def test_dock_partial_failure(self):
+        current = self.desktop()
+        (self.home / "reject-dock").touch()
+        self.cli(name="liquid", fail=True)
+        self.assertEqual((current / "omarchy-bar").read_text(), "opaque")
+        self.assertEqual((current / "omarchy-dock").read_text(), "auto")
+        self.assertEqual((current / "theme.name").read_text().strip(), "tokyo-night")
+        self.assertFalse((current.parent / "frost-liquid.json").exists())
+
     def test_no_session(self):
         del self.env["HYPRLAND_INSTANCE_SIGNATURE"]
         self.cli("frost", fail=True)

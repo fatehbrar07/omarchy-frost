@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Activate or restore the full Frost desktop using Omarchy's own controls."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+root = Path(__file__).resolve().parent
+home = Path.home()
+slug = "frost-liquid"
+theme = home / ".config/omarchy/themes" / slug
+state = home / ".local/state/omarchy"
+record = state / "frost-liquid.json"
+current = state / "current"
+surfaces = ["omarchy-bar", "omarchy-dock"]
+
+
+def run(*args):
+    return subprocess.check_output(args, text=True).strip()
+
+
+def selected():
+    return (current / "theme.name").read_text().strip()
+
+
+def restore():
+    saved = json.loads(record.read_text())
+    for tool in reversed(surfaces):
+        if run(tool, "background") == "glassy" and saved[tool] != "glassy":
+            run(tool, "background", saved[tool])
+    if selected() == slug:
+        run("omarchy-theme-set", saved["theme"])
+        if selected() != saved["theme"]:
+            raise RuntimeError("The old theme could not be restored. Kept the recovery record.")
+        wallpaper = saved["background"]
+        if wallpaper and Path(wallpaper).is_file():
+            run("omarchy-theme-bg-set", wallpaper)
+    run(root / "frost", saved["profile"])
+    record.unlink()
+
+
+def activate():
+    if record.exists() or selected() == slug:
+        raise RuntimeError("Frost Liquid is already configured. Use ./liquid restore first.")
+    if theme.is_symlink() or (theme.exists() and not (theme / ".frost-owned").is_file()):
+        raise RuntimeError(f"Refusing to replace {theme}")
+    if not os.getenv("HYPRLAND_INSTANCE_SIGNATURE"):
+        raise RuntimeError("Run from an Omarchy 4 desktop session.")
+    previous = selected()
+    if not previous or previous.startswith("-") or "/" in previous:
+        raise RuntimeError("No restorable theme selected.")
+    bg = current / "background"
+    saved = {"theme": previous, "profile": run(root / "frost", "status"),
+             "background": str(bg.resolve()) if bg.is_symlink() else ""}
+    for tool in surfaces:
+        saved[tool] = run(tool, "background")
+    if not theme.exists():
+        theme.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=theme.parent) as staging:
+            copy = Path(staging) / slug
+            shutil.copytree(root / "theme", copy)
+            (copy / ".frost-owned").touch()
+            copy.rename(theme)
+    with record.open("x") as file:
+        json.dump(saved, file)
+    try:
+        run("omarchy-theme-set", slug)
+        if selected() != slug:
+            raise RuntimeError("Omarchy did not activate Frost Liquid")
+        for tool in surfaces:
+            run(tool, "background", "glassy")
+        run(root / "install")
+    except BaseException:
+        restore()
+        raise
+    print("Frost Liquid active. Use ./liquid restore to return to your previous desktop.")
+
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[1:] == ["restore"]:
+            restore()
+        elif len(sys.argv) == 1:
+            activate()
+        else:
+            sys.exit("Usage: ./liquid [restore]")
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Frost Liquid: {error}")

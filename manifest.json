@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "frost.glass",
   "name": "Frost",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Frosted app windows, soft corners and fluid workspace transitions.",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "Frost.qml" },

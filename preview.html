@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Frost Liquid • interactive concept</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px system-ui;color:var(--foreground,#efeafa);background:var(--background,#181523)}
+main{position:relative;isolation:isolate;overflow:hidden;background:#201c2b;color:#fff4e8;--opacity:.69;--blur:6px;min-height:410px;aspect-ratio:16/10;width:100%;font-size:clamp(11px,1.6vw,17px)}
+img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}
+header,article,aside,nav{background:rgb(32 28 43 / var(--opacity));backdrop-filter:blur(var(--blur)) saturate(125%);box-shadow:inset 0 1px #fff4e883,0 10px 25px #130e2060;border:1px solid #ffe4d558;border-radius:18px;transition:background .32s,backdrop-filter .32s}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header{border:0;border-radius:0;padding:.65em 1.2em;background:#201c2b99;box-shadow:none}
+article,aside{position:absolute;top:21%;left:6%;width:54%;padding:1.45em;animation:enter .34s cubic-bezier(.2,.9,.28,1);line-height:1.85}
+aside{left:auto;right:6%;width:32%;top:29%;font-size:.96em}
+small{font-size:.88em;color:#eedfff}b{color:#efc4a6}hr{border:0;border-top:1px solid #fff3;margin:1em 0}
+code{font:1em/1.95 monospace;color:#eee8fc}i{color:#acdabd;font-style:normal}strong{color:#adbef8;font-weight:500}
+nav{position:absolute;bottom:5%;left:50%;transform:translateX(-50%);padding:.46em .65em;background:#201c2b88}
+nav span{display:grid;place-items:center;border-radius:.48em;font-size:1.4em;width:1.65em;aspect-ratio:1;background:#adbef8;color:#201c2b;font-weight:700}
+nav span:nth-child(2){background:#201c2b;color:#efc4a6}nav span:nth-child(3){background:#acdabd}nav span:nth-child(4){background:#d3aff7}nav span:last-child{background:#efc4a6}
+footer{padding:12px;flex-wrap:wrap}button{border:1px solid #908ba4;border-radius:20px;background:transparent;color:inherit;padding:6px 13px;cursor:pointer}button[aria-pressed=true]{background:#efc4a6;color:#201c2b;border-color:transparent}
+@keyframes enter{from{opacity:0;transform:scale(.94)}}@media(max-width:510px){aside{display:none}article{width:88%}footer{justify-content:center}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<main><img src="theme/backgrounds/Vesper.png" alt=""><header><span>◈　 1　2　3</span><span>Sun　 19:42</span><span>Wi-Fi　 86%</span></header>
+<article>⌘　 Terminal　 <small>~/studio</small><hr><code><strong>~/studio</strong> <b>❯</b> ls<br><i>artwork/　 notes/　 themes/</i><br><strong>~/studio</strong> <b>❯</b> cat palette.txt<br>Vesper　 <b>■</b>　 <strong>■</strong>　 <i>■</i>　 <span style="color:#d3aff7">■</span><br><strong>~/studio</strong> <b>❯</b> ▍</code></article>
+<aside><b>⌕</b>　 Applications<hr>▣　 Files<br>❯　 Terminal<br>◎　 Browser<br>◇　 Settings</aside>
+<nav aria-hidden="true"><span>▰</span><span>›_</span><span>◎</span><span>◇</span><span>♪</span></nav></main>
+<footer>Frost Liquid · Concept preview <div><button aria-pressed="true">Mist</button> <button>Frost</button> <button>Ink</button></div></footer>
+<script>
+const desk=document.querySelector('main'), buttons=document.querySelectorAll('button');
+buttons.forEach((button,i)=>button.onclick=()=>{buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));desk.style.setProperty('--opacity',[.69,.8,.93][i]);desk.style.setProperty('--blur',[6,9,12][i]+'px')})
+</script></html>
