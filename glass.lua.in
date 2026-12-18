@@ -34,3 +34,7 @@ motion("fadeOut", 1.6, nil, "frostExit")
 motion("fadeSwitch", 2.2)
 motion("border", 2.8)
 motion("workspaces", 3.8, "slidefade 14%")
+
+if not light and not package.loaded["no-animations"] then
+  hl.layer_rule({ match = { namespace = "^frost-dock$" }, blur = true, ignore_alpha = 0.3 })
+end

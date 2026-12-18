@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Switch Omarchy glass profiles without editing the main compositor config."""
+
 import argparse
 import fcntl
 import json
@@ -11,6 +12,9 @@ import subprocess
 import sys
 import tempfile
 import time
+
+sys.dont_write_bytecode = True
+import appearance
 
 ROOT = Path(__file__).resolve().parent
 HOME = Path.home()
@@ -27,7 +31,9 @@ MODES = ("opaque", "transparent", "glassy")
 def run(*args):
     result = subprocess.run(args, text=True, capture_output=True, timeout=20)
     if result.returncode:
-        raise RuntimeError(result.stderr.strip() or result.stdout.strip() or f"{args[0]} failed")
+        raise RuntimeError(
+            result.stderr.strip() or result.stdout.strip() or f"{args[0]} failed"
+        )
     return result.stdout.strip()
 
 
@@ -36,10 +42,15 @@ def locate():
     state = HOME / ".local/state"
     lua = config / "hyprland.lua"
     conf = config / "hyprland.conf"
-    if lua.is_file() and re.search(r'(?m)^\s*require\s*\(?\s*["\x27]default\.hypr\.toggles["\x27]', lua.read_text()):
+    if lua.is_file() and re.search(
+        r'(?m)^\s*require\s*\(?\s*["\x27]default\.hypr\.toggles["\x27]', lua.read_text()
+    ):
         state = Path(os.getenv("XDG_STATE_HOME") or state)
         kind = "lua"
-    elif conf.is_file() and re.search(r"(?m)^\s*source\s*=\s*~/.local/state/omarchy/toggles/hypr/\*\.conf", conf.read_text()):
+    elif conf.is_file() and re.search(
+        r"(?m)^\s*source\s*=\s*~/.local/state/omarchy/toggles/hypr/\*\.conf",
+        conf.read_text(),
+    ):
         kind = "conf"
     else:
         raise RuntimeError("No standard Omarchy toggle loader found in " + str(config))
@@ -47,12 +58,12 @@ def locate():
 
 
 def render(kind, profile, previous):
-    active, inactive, size = PROFILES[profile]
-    alpha = f"{active} override {inactive} override 1 override"
     comment = "--" if kind == "lua" else "#"
     body = (ROOT / f"glass.{kind}.in").read_text()
     header = f"{comment} frost.glass {profile} {previous}\n"
-    return header + body.replace("@ALPHA@", alpha).replace("@SIZE@", str(size))
+    return header + appearance.customize(
+        body, kind, PROFILES[profile], appearance.load()
+    )
 
 
 def read(path):
@@ -113,7 +124,11 @@ def apply(path, action):
 
     # Omarchy 4 coordinates GTK and terminal blur with its Glassy mode.
     mode = "none"
-    if kind == "lua" and shutil.which(HELPER) and (previous != "none" or action != "off"):
+    if (
+        kind == "lua"
+        and shutil.which(HELPER)
+        and (previous != "none" or action != "off")
+    ):
         mode = run(HELPER)
         if mode not in MODES:
             raise RuntimeError("Unknown Omarchy transparency mode")
@@ -132,8 +147,16 @@ def apply(path, action):
             new_errors = errors() - baseline
             if new_errors:
                 raise RuntimeError("\n".join(sorted(new_errors)))
-            if data and json.loads(run("hyprctl", "-j", "getoption", "decoration:rounding")).get("int") != 18:
-                raise RuntimeError("Frost was not loaded or another rule overrides its corners.")
+            if (
+                data
+                and json.loads(
+                    run("hyprctl", "-j", "getoption", "decoration:rounding")
+                ).get("int")
+                != appearance.load()["radius"]
+            ):
+                raise RuntimeError(
+                    "Frost was not loaded or another rule overrides its corners."
+                )
     except BaseException:
         write(path, backup)
         if desired != mode:
@@ -146,7 +169,9 @@ def apply(path, action):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=[*PROFILES, "status", "cycle", "toggle", "off", "print"])
+    parser.add_argument(
+        "action", choices=[*PROFILES, "status", "cycle", "toggle", "off", "print"]
+    )
     parser.add_argument("--format", choices=["lua", "conf"], default="lua")
     parser.add_argument("--profile", choices=PROFILES, default="frost")
     args = parser.parse_args()

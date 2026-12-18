@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Activate or restore the full Frost desktop using Omarchy's own controls."""
+
 import json
 import os
 from pathlib import Path
@@ -28,13 +29,22 @@ def selected():
 
 def restore():
     saved = json.loads(record.read_text())
+    unit = (
+        Path(os.getenv("XDG_CONFIG_HOME") or home / ".config")
+        / "systemd/user/frost-adaptive.service"
+    )
+    if unit.is_file() and str(root / "adaptive/run") in unit.read_text():
+        run("systemctl", "--user", "disable", "--now", "frost-adaptive.timer")
+        run("systemctl", "--user", "stop", "frost-adaptive.service")
     for tool in reversed(surfaces):
         if run(tool, "background") == "glassy" and saved[tool] != "glassy":
             run(tool, "background", saved[tool])
     if selected() == slug:
         run("omarchy-theme-set", saved["theme"])
         if selected() != saved["theme"]:
-            raise RuntimeError("The old theme could not be restored. Kept the recovery record.")
+            raise RuntimeError(
+                "The old theme could not be restored. Kept the recovery record."
+            )
         wallpaper = saved["background"]
         if wallpaper and Path(wallpaper).is_file():
             run("omarchy-theme-bg-set", wallpaper)
@@ -44,8 +54,12 @@ def restore():
 
 def activate():
     if record.exists() or selected() == slug:
-        raise RuntimeError("Frost Liquid is already configured. Use ./liquid restore first.")
-    if theme.is_symlink() or (theme.exists() and not (theme / ".frost-owned").is_file()):
+        raise RuntimeError(
+            "Frost Liquid is already configured. Use ./liquid restore first."
+        )
+    if theme.is_symlink() or (
+        theme.exists() and not (theme / ".frost-owned").is_file()
+    ):
         raise RuntimeError(f"Refusing to replace {theme}")
     if not os.getenv("HYPRLAND_INSTANCE_SIGNATURE"):
         raise RuntimeError("Run from an Omarchy 4 desktop session.")
@@ -53,8 +67,11 @@ def activate():
     if not previous or previous.startswith("-") or "/" in previous:
         raise RuntimeError("No restorable theme selected.")
     bg = current / "background"
-    saved = {"theme": previous, "profile": run(root / "frost", "status"),
-             "background": str(bg.resolve()) if bg.is_symlink() else ""}
+    saved = {
+        "theme": previous,
+        "profile": run(root / "frost", "status"),
+        "background": str(bg.resolve()) if bg.is_symlink() else "",
+    }
     for tool in surfaces:
         saved[tool] = run(tool, "background")
     if not theme.exists():
@@ -76,7 +93,9 @@ def activate():
     except BaseException:
         restore()
         raise
-    print("Frost Liquid active. Use ./liquid restore to return to your previous desktop.")
+    print(
+        "Frost Liquid active. Use ./liquid restore to return to your previous desktop."
+    )
 
 
 if __name__ == "__main__":

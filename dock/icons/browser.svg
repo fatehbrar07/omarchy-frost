@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="brw-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6076ba" stop-opacity="0.92"/>
+      <stop offset="52%" stop-color="#2c355c" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#1a1c33" stop-opacity="0.98"/>
+    </linearGradient>
+    <radialGradient id="brw-orb" cx="0.34" cy="0.28" r="0.65">
+      <stop offset="0%" stop-color="#bbf4ef" stop-opacity="0.72"/>
+      <stop offset="48%" stop-color="#adbef8" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#201c2b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="brw-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff4e8" stop-opacity="0.76"/>
+      <stop offset="50%" stop-color="#95d7dd" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#adbef8" stop-opacity="0.58"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#brw-bg)"/>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#brw-orb)"/>
+  <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="15.25" fill="none" stroke="url(#brw-rim)" stroke-width="1.5"/>
+  <circle cx="32" cy="32" r="16.5" fill="#eee8fc" fill-opacity="0.10" stroke="#eee8fc" stroke-opacity="0.78" stroke-width="1.8"/>
+  <ellipse cx="32" cy="32" rx="16.5" ry="7.2" fill="none" stroke="#95d7dd" stroke-opacity="0.68" stroke-width="1.4" transform="rotate(-24 32 32)"/>
+  <path d="M39.5 24.5 L34.2 34.2 L24.5 39.5 L29.8 29.8 Z" fill="#efc4a6" fill-opacity="0.95"/>
+  <circle cx="32" cy="32" r="2.2" fill="#201c2b"/>
+</svg>

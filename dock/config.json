@@ -1,0 +1,148 @@
+{
+  "profile": "frost",
+  "iconMode": "glass",
+  "iconSize": 48,
+  "magnification": 1.52,
+  "magnifyRadius": 2.35,
+  "slotGap": 6,
+  "bottomMargin": 12,
+  "showPreviews": true,
+  "showAppsButton": true,
+  "appsLauncherCommand": "",
+  "reducedMotion": false,
+  "pinned": [
+    {
+      "id": "terminal",
+      "name": "Terminal",
+      "icon": "terminal",
+      "aliases": [
+        "omarchy-terminal",
+        "ghostty",
+        "com.mitchellh.ghostty",
+        "kitty",
+        "alacritty",
+        "foot",
+        "org.wezfurlong.wezterm",
+        "wezterm",
+        "org.gnome.Terminal",
+        "konsole",
+        "xterm"
+      ],
+      "exec": ""
+    },
+    {
+      "id": "browser",
+      "name": "Browser",
+      "icon": "browser",
+      "aliases": [
+        "omarchy-browser",
+        "firefox",
+        "org.mozilla.firefox",
+        "chromium",
+        "google-chrome",
+        "brave-browser",
+        "zen",
+        "app.zen_browser.zen",
+        "vivaldi",
+        "microsoft-edge"
+      ],
+      "exec": ""
+    },
+    {
+      "id": "files",
+      "name": "Files",
+      "icon": "files",
+      "aliases": [
+        "org.gnome.Nautilus",
+        "nautilus",
+        "dolphin",
+        "org.kde.dolphin",
+        "thunar",
+        "nemo",
+        "pcmanfm",
+        "yazi",
+        "org.omarchy.yazi"
+      ],
+      "exec": ""
+    },
+    {
+      "id": "editor",
+      "name": "Editor",
+      "icon": "editor",
+      "aliases": [
+        "code",
+        "code-oss",
+        "vscodium",
+        "codium",
+        "dev.zed.Zed",
+        "zed",
+        "nvim",
+        "neovim",
+        "org.omarchy.nvim",
+        "cursor",
+        "sublime_text"
+      ],
+      "exec": ""
+    },
+    {
+      "id": "notes",
+      "name": "Notes",
+      "icon": "notes",
+      "aliases": [
+        "obsidian",
+        "md.obsidian.Obsidian",
+        "logseq",
+        "notion",
+        "org.gnome.TextEditor"
+      ],
+      "exec": ""
+    },
+    {
+      "id": "music",
+      "name": "Music",
+      "icon": "music",
+      "aliases": [
+        "spotify",
+        "com.spotify.Client",
+        "ncspot",
+        "org.omarchy.ncspot",
+        "rhythmbox",
+        "feishin",
+        "cider"
+      ],
+      "exec": ""
+    },
+    {
+      "id": "chat",
+      "name": "Chat",
+      "icon": "chat",
+      "aliases": [
+        "signal",
+        "signal-desktop",
+        "discord",
+        "vesktop",
+        "slack",
+        "telegram",
+        "org.telegram.desktop",
+        "element",
+        "im.riot.Riot"
+      ],
+      "exec": ""
+    },
+    {
+      "id": "settings",
+      "name": "Settings",
+      "icon": "settings",
+      "aliases": [
+        "gnome-control-center",
+        "org.gnome.Settings",
+        "systemsettings",
+        "pavucontrol",
+        "org.pulseaudio.pavucontrol",
+        "btop",
+        "org.omarchy.btop"
+      ],
+      "exec": ""
+    }
+  ]
+}

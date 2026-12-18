@@ -1,15 +1,38 @@
-# Frost Liquid for Omarchy
+# Frost Liquid 3.0 for Omarchy
 
-Frost gives tiled and floating apps a blurred backdrop, 18 px continuous corners, a one-pixel champagne and lavender rim, and soft shadows. Windows ease in from 94% scale, settle when moved, and fade out on close. Workspace changes slide a short distance while fading.
+Frost gives tiled and floating apps a blurred backdrop, continuous rounded corners (18 px default), a one-pixel champagne and lavender rim, and soft shadows. Windows ease in from 94% scale (with optional spring physics on Hyprland Lua), settle when moved, and fade out on close. Workspace changes slide a short distance while fading.
+
+Version 3.0 adds a Settings & Control Center app, per-app opacity overrides, power modes, background-only terminal translucency, a standalone floating glass dock, adaptive wallpaper lighting, a productivity suite, opt-in shortcuts, and opt-in Hermes assistant tools.
 
 ## Full desktop on Omarchy 4.6.1
 
 Extract the archive, open a terminal inside the extracted directory, and run `./liquid` as your usual desktop user. Keep this directory for restoration. The full installer uses Omarchy's native theme switch, which can refresh running apps. It installs the Frost button, selects the Vesper wallpaper and coordinates the bar, dock shelf, launcher, menus, notifications, authentication dialogs and lock screen with a plum and champagne palette. Omarchy's templates propagate the palette to supported apps, including terminals, VS Code, Neovim, T3 Code and Obsidian. Dock visibility and pinned apps stay as you set them.
 
 - Run `./frost mist` for more transparency or `./frost ink` for higher contrast. The button controls window effects. Its Off state leaves the palette and shell settings in place.
-- Run `./liquid restore` to return to the saved theme, previous window profile and bar and dock backgrounds. Later changes away from Glassy are preserved. The restore command uses Omarchy's theme switch and reselects the saved wallpaper if its original symlink target exists. It leaves the theme and button installed for reuse. Run `./install --remove` afterwards to remove the button and window effects. Remove Frost Liquid from Omarchy's theme picker only after switching away.
+- Run `./liquid restore` to stop any Frost-owned adaptive lighting timer, return to the saved theme, restore previous window profile and bar and dock backgrounds. Later changes away from Glassy are preserved. The restore command uses Omarchy's theme switch and reselects the saved wallpaper if its original symlink target exists. It leaves the theme and button installed for reuse. Run `./install --remove` afterwards to remove the button and window effects. Remove Frost Liquid from Omarchy's theme picker only after switching away.
 - Recovery data lives in `~/.local/state/omarchy/frost-liquid.json`. The installer refuses a second activation until you restore. If an installation fails after the widget is copied, the button may remain installed. The theme is stored under `~/.config/omarchy/themes/frost-liquid`. Existing locally installed theme files are reused.
 - Open [preview.html](preview.html) locally to compare the profiles. This interactive approximation uses illustrative icons and CSS blur. The included AI-generated painting is 1672 × 941, below Omarchy's recommended 1920 × 1080. Choose a larger wallpaper from the desktop if needed.
+
+## Frost 3.0 tools
+
+All extra tools live inside the extracted directory and are opt-in:
+
+| Tool | Purpose | Notes |
+| --- | --- | --- |
+| `./settings` | GTK 3 Settings & Control Center | Adjust radius, blur, opacity, speed, shadow, accent hex, power mode (`balanced` / `performance` / `battery`), spring motion (Lua), and per-app opacity (`app.class=percent`); saved to `~/.config/frost/settings.json`. Also toggles Wi-Fi/Bluetooth/audio/brightness and launches the tools below. |
+| `./dock/run` | Standalone Quickshell floating glass dock | Raised-cosine magnification, running indicators, 12 frosted SVG icons, optional `ScreencopyView` hover previews, auto-hide on fullscreen. Matches the `^frost-dock$` blur layer rule in `glass.lua.in`. See [dock/README.md](dock/README.md). |
+| `./adaptive/run` | Time-of-day wallpaper lighting & adaptive opacity | Smoothly shifts `Vesper.png` lighting via `ffmpeg`, measures BT.709 luminance to pick `mist` / `frost` / `ink`, manages an optional `systemd --user` timer (`start`/`stop`), and runs read-only diagnostics (`benchmark`). See [adaptive/README.md](adaptive/README.md). |
+| `./productivity/run` | GTK 4 productivity suite | `search` (apps, files, clipboard, commands), `overview` (window thumbnails & activation), `tile` (smart layouts using Hyprland Lua dispatchers on Omarchy 4 or legacy dispatch on 3.8), and `previews` (text, images, PDF, directories, videos). See [productivity/README.md](productivity/README.md). |
+| `./assistant/run` | Opt-in Hermes AI desktop tools | `palette`, `screen`, `agents`, `sidebar`, `voice`, and local SQLite `semantic` file search. Nothing runs in the background, and every Hermes send requires explicit payload review and secret checking. See [assistant/README.md](assistant/README.md). |
+| `./shortcuts on\|hermes\|off` | Opt-in Hyprland Lua shortcuts | Writes `~/.local/state/omarchy/toggles/hypr/zz-frost-shortcuts.lua` (`SUPER+F9` Settings, `F10` Search, `F11` Overview, `F12` Sidebar). Preserves Omarchy's `SUPER+SPACE` menu unless you explicitly pass `hermes`. |
+
+### Keeping terminal text crisp
+
+Compositor window opacity fades an entire window including text. Frost reserves the window class `frost-foot` at 100% opacity so Foot can draw only its background translucent while text stays sharp:
+
+```sh
+foot --app-id=frost-foot -o colors-dark.alpha=0.76
+```
 
 ## Window effects only
 
@@ -50,10 +73,15 @@ The installed widget also includes the command at `~/.config/omarchy/plugins/fro
 ## Checks
 
 ```sh
+python3 tests/test_appearance.py
 python3 tests/test_frost.py
+python3 adaptive/test_adaptive.py
+python3 productivity/tests/test_productivity.py
+python3 -m unittest assistant/tests/test_assistant.py
+node dock/tests/test_dock.mjs
 omarchy-plugin-validate .    # Omarchy 4
 tests/verify.sh lua          # Hyprland with Lua, or use conf on 0.54
 ./frost print --profile mist --format lua
 ```
 
-The Python tests use temporary homes and simulated desktop commands. The verification script asks the installed Hyprland binary to parse each profile without applying it.
+The automated tests use temporary homes and simulated desktop commands. The verification script asks the installed Hyprland binary to parse each profile without applying it.

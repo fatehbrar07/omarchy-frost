@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DOCK_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+CHECK_ONLY=0
+USER_CONFIG="${FROST_DOCK_CONFIG:-}"
+PROFILE="${FROST_DOCK_PROFILE:-}"
+ICON_MODE="${FROST_DOCK_ICON_MODE:-}"
+PREVIEWS="${FROST_DOCK_PREVIEWS:-}"
+REDUCED_MOTION="${FROST_DOCK_REDUCED_MOTION:-}"
+
+usage() {
+  cat <<'EOF'
+Usage: dock/run [options]
+
+Launch the standalone Frost Liquid Quickshell floating glass dock.
+
+Options:
+  --profile <mist|frost|ink>  Override glass profile (default: frost)
+  --icon-mode <glass|system>  Prefer original glass icons or system theme icons
+  --config <path>             Use a custom config.json file
+  --no-previews               Disable live ScreencopyView hover previews
+  --reduced-motion            Disable animations and smooth spring easing
+  --check, --dry-run          Validate dock files and print launch command without starting
+  -h, --help                  Show this help text
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --profile)
+      [[ $# -ge 2 ]] || { echo "Error: --profile requires a value (mist, frost, ink)." >&2; exit 2; }
+      case "$2" in
+        mist|frost|ink) PROFILE="$2" ;;
+        *) echo "Error: invalid profile '$2' (expected mist, frost, or ink)." >&2; exit 2 ;;
+      esac
+      shift 2
+      ;;
+    --icon-mode)
+      [[ $# -ge 2 ]] || { echo "Error: --icon-mode requires a value (glass, system)." >&2; exit 2; }
+      case "$2" in
+        glass|system) ICON_MODE="$2" ;;
+        *) echo "Error: invalid icon mode '$2' (expected glass or system)." >&2; exit 2 ;;
+      esac
+      shift 2
+      ;;
+    --config)
+      [[ $# -ge 2 ]] || { echo "Error: --config requires a file path." >&2; exit 2; }
+      USER_CONFIG="$2"
+      shift 2
+      ;;
+    --no-previews)
+      PREVIEWS="0"
+      shift
+      ;;
+    --reduced-motion)
+      REDUCED_MOTION="1"
+      shift
+      ;;
+    --check|--dry-run)
+      CHECK_ONLY=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Error: unknown option '$1'." >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+REQUIRED_FILES=(
+  "$DOCK_DIR/shell.qml"
+  "$DOCK_DIR/DockSurface.qml"
+  "$DOCK_DIR/PreviewPopup.qml"
+  "$DOCK_DIR/DockModel.js"
+  "$DOCK_DIR/config.json"
+)
+
+for path in "${REQUIRED_FILES[@]}"; do
+  if [[ ! -f "$path" ]]; then
+    echo "Error: missing required dock file: $path" >&2
+    exit 1
+  fi
+done
+
+if [[ -z "$USER_CONFIG" ]]; then
+  XDG_CFG="${XDG_CONFIG_HOME:-$HOME/.config}"
+  if [[ -f "$XDG_CFG/frost-dock/config.json" ]]; then
+    USER_CONFIG="$XDG_CFG/frost-dock/config.json"
+  else
+    USER_CONFIG="$DOCK_DIR/config.json"
+  fi
+fi
+
+if [[ ! -f "$USER_CONFIG" ]]; then
+  echo "Error: config file not found: $USER_CONFIG" >&2
+  exit 1
+fi
+
+QS_BIN=""
+if command -v quickshell >/dev/null 2>&1; then
+  QS_BIN="$(command -v quickshell)"
+elif command -v qs >/dev/null 2>&1; then
+  QS_BIN="$(command -v qs)"
+fi
+
+if [[ "$CHECK_ONLY" -eq 1 ]]; then
+  echo "dock-dir=$DOCK_DIR"
+  echo "config=$USER_CONFIG"
+  echo "profile=${PROFILE:-config}"
+  echo "icon-mode=${ICON_MODE:-config}"
+  echo "previews=${PREVIEWS:-config}"
+  echo "reduced-motion=${REDUCED_MOTION:-config}"
+  echo "quickshell=${QS_BIN:-missing}"
+  echo "command=${QS_BIN:-quickshell} -p $DOCK_DIR"
+  exit 0
+fi
+
+if [[ -z "$QS_BIN" ]]; then
+  echo "Error: Quickshell ('quickshell' or 'qs') was not found on PATH." >&2
+  echo "Install Quickshell on your Omarchy/Wayland desktop, then re-run: $DOCK_DIR/run" >&2
+  exit 127
+fi
+
+if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
+  echo "Warning: WAYLAND_DISPLAY is unset; Quickshell requires a live Wayland session to map the dock." >&2
+fi
+
+export FROST_DOCK_CONFIG="$USER_CONFIG"
+export FROST_DOCK_DIR="$DOCK_DIR"
+if [[ -n "$PROFILE" ]]; then export FROST_DOCK_PROFILE="$PROFILE"; fi
+if [[ -n "$ICON_MODE" ]]; then export FROST_DOCK_ICON_MODE="$ICON_MODE"; fi
+if [[ -n "$PREVIEWS" ]]; then export FROST_DOCK_PREVIEWS="$PREVIEWS"; fi
+if [[ -n "$REDUCED_MOTION" ]]; then export FROST_DOCK_REDUCED_MOTION="$REDUCED_MOTION"; fi
+
+exec "$QS_BIN" -p "$DOCK_DIR"

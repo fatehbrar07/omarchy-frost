@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="set-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4e4761" stop-opacity="0.95"/>
+      <stop offset="55%" stop-color="#272235" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#15121f" stop-opacity="0.98"/>
+    </linearGradient>
+    <radialGradient id="set-glow" cx="0.5" cy="0.25" r="0.65">
+      <stop offset="0%" stop-color="#eee8fc" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#201c2b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="set-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff4e8" stop-opacity="0.72"/>
+      <stop offset="50%" stop-color="#eee8fc" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#efc4a6" stop-opacity="0.48"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#set-bg)"/>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#set-glow)"/>
+  <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="15.25" fill="none" stroke="url(#set-rim)" stroke-width="1.5"/>
+  <path d="M32 16 L35.2 21.6 L41.5 20.5 L41.4 26.9 L47.2 29.7 L43.4 34.9 L45.9 40.8 L39.6 42.1 L37.3 48 L32 44.3 L26.7 48 L24.4 42.1 L18.1 40.8 L20.6 34.9 L16.8 29.7 L22.6 26.9 L22.5 20.5 L28.8 21.6 Z" fill="#eee8fc" fill-opacity="0.16" stroke="#eee8fc" stroke-opacity="0.82" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="32" cy="32.5" r="6.2" fill="#201c2b" stroke="#efc4a6" stroke-width="2.2"/>
+</svg>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="gen-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#483f5e" stop-opacity="0.94"/>
+      <stop offset="56%" stop-color="#221d30" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#14111e" stop-opacity="0.98"/>
+    </linearGradient>
+    <radialGradient id="gen-glow" cx="0.5" cy="0.26" r="0.68">
+      <stop offset="0%" stop-color="#d3aff7" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#201c2b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gen-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff4e8" stop-opacity="0.72"/>
+      <stop offset="50%" stop-color="#d3aff7" stop-opacity="0.40"/>
+      <stop offset="100%" stop-color="#efc4a6" stop-opacity="0.46"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#gen-bg)"/>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#gen-glow)"/>
+  <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="15.25" fill="none" stroke="url(#gen-rim)" stroke-width="1.5"/>
+  <path d="M32 16 L46 32 L32 48 L18 32 Z" fill="#d3aff7" fill-opacity="0.24" stroke="#efc4a6" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M32 23 L40 32 L32 41 L24 32 Z" fill="#fff4e8" fill-opacity="0.28"/>
+</svg>

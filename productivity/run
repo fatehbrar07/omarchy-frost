@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Omarchy 4 Hyprland productivity launcher: search, overview, tile, previews."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import sys
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from previews import capabilities_report, preview_file, preview_window
+from search import KINDS, execute_result, search_all
+from system import UnavailableError
+from windows import LAYOUTS, activate_window, apply_smart_tile, overview_data
+
+
+def _emit(payload: Any, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return
+    if isinstance(payload, str):
+        print(payload)
+        return
+    print(json.dumps(payload, indent=2, ensure_ascii=False))
+
+
+def _print_search_text(data: dict[str, Any]) -> None:
+    results = data["results"]
+    if not results:
+        print("No matching results.")
+    for idx, item in enumerate(results):
+        print(f"[{idx}] {item['kind']:9s}  {item['title']} — {item['subtitle']}")
+    clip = data["sources"].get("clipboard")
+    if clip and not clip.get("available"):
+        print(f"note: clipboard unavailable ({clip.get('reason')})", file=sys.stderr)
+
+
+def _print_overview_text(data: dict[str, Any]) -> None:
+    windows = data["windows"]
+    print(f"Active workspace: {data['active_workspace_id']} ({len(windows)} windows)")
+    for win in windows:
+        focus = "*" if win.get("focused") else " "
+        thumb = win.get("thumbnail_status", "skipped")
+        print(
+            f"{focus} {win['address']}  ws:{win['workspace_name']:<3s} "
+            f"{win['size'][0]}x{win['size'][1]:<5d} [{thumb}] {win['class']} — {win['title']}"
+        )
+        if win.get("thumbnail_reason"):
+            print(f"    note: {win['thumbnail_reason']}")
+
+
+def _print_tile_text(data: dict[str, Any]) -> None:
+    mode = "dry-run" if data.get("dry_run") else ("applied" if data.get("applied") else "no-op")
+    print(
+        f"Tile ws:{data['workspace_id']} layout:{data['resolved_layout']} "
+        f"windows:{len(data['assignments'])} ({mode})"
+    )
+    for item in data["assignments"]:
+        if "rect" in item:
+            r = item["rect"]
+            print(f"  {item['address']} -> {r['x']},{r['y']} {r['width']}x{r['height']}  {item['title']}")
+        else:
+            print(f"  {item['address']} -> {item.get('action')}  {item['title']}")
+
+
+def _print_preview_text(data: dict[str, Any]) -> None:
+    kind = data.get("kind")
+    if "features" in data:
+        print(f"GUI ready: {data['gui_ready']} (display={data['display']}, gtk4={data['gtk4']})")
+        print(f"Hyprland session: {data['hyprland_session']}")
+        for feat, val in data["features"].items():
+            print(f"  {feat}: {val}")
+        for note in data["limitations"]:
+            print(f"note: {note}")
+        return
+    supported = "supported" if data.get("supported") else "unsupported"
+    name = data.get("name") or (data.get("window") or {}).get("title") or ""
+    print(f"Preview [{kind}] ({supported}): {name}")
+    if data.get("reason"):
+        print(f"  reason: {data['reason']}")
+    if data.get("thumbnail_reason"):
+        print(f"  note: {data['thumbnail_reason']}")
+    if data.get("preview_path"):
+        print(f"  preview_path: {data['preview_path']}")
+    if data.get("thumbnail_path"):
+        print(f"  thumbnail_path: {data['thumbnail_path']}")
+    if data.get("text"):
+        print("---")
+        print(data["text"])
+    if data.get("entries"):
+        for entry in data["entries"]:
+            tag = "/" if entry["is_dir"] else ""
+            print(f"  {entry['name']}{tag}")
+
+
+def cmd_search(args: argparse.Namespace) -> int:
+    roots = [Path(r).expanduser() for r in args.root] if args.root else None
+    cli_mode = bool(args.cli or args.json or args.query is not None or args.launch is not None)
+    if not cli_mode:
+        from ui import run_search_gui
+
+        run_search_gui(initial_query="", initial_kind=args.kind, roots=roots, limit=args.limit)
+        return 0
+    data = search_all(args.query or "", kind=args.kind, limit=args.limit, roots=roots)
+    if args.launch is not None:
+        if args.launch < 0 or args.launch >= len(data["results"]):
+            raise ValueError(f"Result index out of range: {args.launch}")
+        outcome = execute_result(data["results"][args.launch])
+        _emit({"selected": data["results"][args.launch], "outcome": outcome}, args.json)
+        return 0
+    if args.json:
+        _emit(data, True)
+    else:
+        _print_search_text(data)
+    return 0
+
+
+def cmd_overview(args: argparse.Namespace) -> int:
+    if args.activate:
+        outcome = activate_window(args.activate)
+        _emit(outcome, args.json)
+        return 0
+    cli_mode = bool(args.cli or args.json)
+    if not cli_mode:
+        from ui import run_overview_gui
+
+        run_overview_gui(workspace_id=args.workspace, thumbnails=not args.no_thumbnails)
+        return 0
+    data = overview_data(
+        workspace_id=args.workspace,
+        thumbnails=not args.no_thumbnails,
+        force_thumbnails=args.refresh,
+    )
+    if args.json:
+        _emit(data, True)
+    else:
+        _print_overview_text(data)
+    return 0
+
+
+def cmd_tile(args: argparse.Namespace) -> int:
+    data = apply_smart_tile(
+        args.layout,
+        workspace_id=args.workspace,
+        ratio=args.ratio,
+        gap=args.gap,
+        dry_run=args.dry_run,
+    )
+    if args.json:
+        _emit(data, True)
+    else:
+        _print_tile_text(data)
+    return 0
+
+
+def cmd_previews(args: argparse.Namespace) -> int:
+    if args.capabilities:
+        data = capabilities_report()
+        if args.json:
+            _emit(data, True)
+        else:
+            _print_preview_text(data)
+        return 0
+    cli_mode = bool(args.cli or args.json)
+    if not cli_mode:
+        from ui import run_preview_gui
+
+        run_preview_gui(path=args.path, window_address=args.window)
+        return 0
+    if args.path:
+        data = preview_file(args.path, max_lines=args.max_lines, max_dim=args.max_dim)
+    else:
+        data = preview_window(args.window, force=args.refresh)
+    if args.json:
+        _emit(data, True)
+    else:
+        _print_preview_text(data)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="productivity/run",
+        description="Omarchy 4 Hyprland productivity suite (search, overview, tile, previews).",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_search = sub.add_parser("search", help="Spotlight-like app, file, clipboard, and command search.")
+    p_search.add_argument("--query", "-q", default=None, help="Run non-interactive search for this query.")
+    p_search.add_argument("--kind", choices=KINDS, default="all", help="Filter source kind.")
+    p_search.add_argument("--limit", type=int, default=24, help="Maximum results.")
+    p_search.add_argument("--root", action="append", default=None, help="File search root (repeatable).")
+    p_search.add_argument("--launch", type=int, default=None, help="Execute result at index from CLI search.")
+    p_search.add_argument("--cli", action="store_true", help="Print text results instead of launching GTK.")
+    p_search.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_search.set_defaults(func=cmd_search)
+
+    p_overview = sub.add_parser("overview", help="Window thumbnail overview with activation and smart tiling.")
+    p_overview.add_argument("--workspace", type=int, default=None, help="Filter to a workspace ID.")
+    p_overview.add_argument("--no-thumbnails", action="store_true", help="Skip grim thumbnail captures.")
+    p_overview.add_argument("--refresh", action="store_true", help="Bypass thumbnail cache.")
+    p_overview.add_argument("--activate", default=None, help="Focus a Hyprland window by hex address.")
+    p_overview.add_argument("--cli", action="store_true", help="Print window overview instead of launching GTK.")
+    p_overview.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_overview.set_defaults(func=cmd_overview)
+
+    p_tile = sub.add_parser("tile", help="Apply smart tiling layout to a Hyprland workspace.")
+    p_tile.add_argument("--layout", choices=LAYOUTS, default="auto", help="Tiling layout algorithm.")
+    p_tile.add_argument("--workspace", type=int, default=None, help="Target workspace ID (defaults to active).")
+    p_tile.add_argument("--ratio", type=float, default=0.58, help="Master/primary split ratio (0.3-0.8).")
+    p_tile.add_argument("--gap", type=int, default=12, help="Outer/inner pixel gap (0-64).")
+    p_tile.add_argument("--dry-run", action="store_true", help="Compute plan and batch without dispatching.")
+    p_tile.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_tile.set_defaults(func=cmd_tile)
+
+    p_prev = sub.add_parser("previews", help="Inspect file or live window previews where supported.")
+    group = p_prev.add_mutually_exclusive_group(required=True)
+    group.add_argument("--path", default=None, help="File or directory path to preview.")
+    group.add_argument("--window", default=None, nargs="?", const="", help="Hyprland window address (default active).")
+    group.add_argument("--capabilities", action="store_true", help="Report host preview capabilities.")
+    p_prev.add_argument("--max-lines", type=int, default=80, help="Max text lines.")
+    p_prev.add_argument("--max-dim", type=int, default=640, help="Max rendered preview dimension.")
+    p_prev.add_argument("--refresh", action="store_true", help="Bypass window thumbnail cache.")
+    p_prev.add_argument("--cli", action="store_true", help="Print preview info instead of launching GTK.")
+    p_prev.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_prev.set_defaults(func=cmd_previews)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except (UnavailableError, FileNotFoundError, LookupError, ValueError, OSError) as exc:
+        if getattr(args, "json", False):
+            print(json.dumps({"error": str(exc)}), file=sys.stderr)
+        else:
+            print(f"productivity: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

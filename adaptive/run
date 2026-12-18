@@ -1,0 +1,817 @@
+#!/usr/bin/env python3
+"""Time-based wallpaper lighting, adaptive Frost opacity, timer, and read-only diagnostics."""
+import argparse
+from dataclasses import dataclass
+from datetime import datetime
+import fcntl
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+ADAPTIVE_DIR = Path(__file__).resolve().parent
+PLUGIN_ROOT = ADAPTIVE_DIR.parent
+DEFAULT_WALLPAPER = PLUGIN_ROOT / "theme" / "backgrounds" / "Vesper.png"
+DEFAULT_FROST = PLUGIN_ROOT / "frost"
+PROFILES = ("mist", "frost", "ink")
+UNIT_NAME = "frost-adaptive"
+DEFAULT_LOW_THRESHOLD = 0.16
+DEFAULT_HIGH_THRESHOLD = 0.34
+DEFAULT_INTERVAL = "15min"
+
+# Cyclic 24-hour lighting keyframes around the dark twilight Vesper.png palette.
+KEYFRAMES = (
+    (0.0, "night", -0.10, 1.02, 0.82, 0.82, 5400),
+    (4.0, "predawn", -0.08, 1.02, 0.86, 0.86, 5600),
+    (6.5, "dawn", 0.01, 1.02, 1.02, 1.02, 6000),
+    (9.0, "morning", 0.08, 1.03, 1.08, 1.18, 6700),
+    (13.0, "midday", 0.14, 1.04, 1.12, 1.30, 6800),
+    (16.5, "afternoon", 0.05, 1.03, 1.05, 1.10, 6200),
+    (18.5, "golden", 0.00, 1.03, 1.08, 1.02, 5000),
+    (20.5, "dusk", -0.04, 1.02, 0.96, 0.94, 5700),
+    (22.5, "late-evening", -0.08, 1.02, 0.88, 0.86, 5500),
+)
+PHASE_HOURS = {phase: hour for hour, phase, *_ in KEYFRAMES}
+
+READONLY_HYPRCTL = (
+    ("version", ("-j", "version")),
+    ("monitors", ("-j", "monitors")),
+    ("clients", ("-j", "clients")),
+    ("configerrors", ("-j", "configerrors")),
+    ("blur_enabled", ("-j", "getoption", "decoration:blur:enabled")),
+    ("blur_size", ("-j", "getoption", "decoration:blur:size")),
+    ("blur_passes", ("-j", "getoption", "decoration:blur:passes")),
+    ("rounding", ("-j", "getoption", "decoration:rounding")),
+    ("animations_enabled", ("-j", "getoption", "animations:enabled")),
+)
+
+
+@dataclass(frozen=True)
+class Lighting:
+    hour: float
+    phase: str
+    brightness: float
+    contrast: float
+    saturation: float
+    gamma: float
+    temperature_k: int
+
+    def as_dict(self):
+        return {
+            "hour": round(self.hour, 3),
+            "phase": self.phase,
+            "brightness": round(self.brightness, 4),
+            "contrast": round(self.contrast, 4),
+            "saturation": round(self.saturation, 4),
+            "gamma": round(self.gamma, 4),
+            "temperature_k": self.temperature_k,
+        }
+
+    def ffmpeg_filter(self):
+        return (
+            f"colortemperature=temperature={self.temperature_k},"
+            f"eq=brightness={self.brightness:.4f}:contrast={self.contrast:.4f}"
+            f":saturation={self.saturation:.4f}:gamma={self.gamma:.4f}"
+        )
+
+
+def xdg_dir(env_name, fallback_rel):
+    base = os.getenv(env_name)
+    return Path(base) if base else Path.home() / fallback_rel
+
+
+def state_dir():
+    return xdg_dir("XDG_STATE_HOME", ".local/state") / "omarchy" / UNIT_NAME
+
+
+def default_unit_dir():
+    return xdg_dir("XDG_CONFIG_HOME", ".config") / "systemd" / "user"
+
+
+def parse_hour(spec):
+    if spec is None:
+        now = datetime.now()
+        return now.hour + now.minute / 60.0 + now.second / 3600.0
+    text = spec.strip()
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})(?::(\d{2}))?", text)
+    if match:
+        h, m, s = int(match[1]), int(match[2]), int(match[3] or 0)
+        if not (0 <= h < 24 and 0 <= m < 60 and 0 <= s < 60):
+            raise ValueError(f"Invalid clock time: {spec}")
+        return h + m / 60.0 + s / 3600.0
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise ValueError(f"Expected HH:MM, HH:MM:SS, or ISO timestamp, got: {spec}") from exc
+    return dt.hour + dt.minute / 60.0 + dt.second / 3600.0
+
+
+def lighting_for_hour(hour):
+    h = hour % 24.0
+    frames = list(KEYFRAMES)
+    first = frames[0]
+    extended = [*frames, (24.0, first[1], *first[2:])]
+    for prev_f, next_f in zip(extended, extended[1:]):
+        if prev_f[0] <= h <= next_f[0]:
+            span = next_f[0] - prev_f[0]
+            raw_t = 0.0 if span == 0 else (h - prev_f[0]) / span
+            # Smooth cosine ease avoids abrupt lighting jumps across keyframes.
+            t = 0.5 - 0.5 * math.cos(math.pi * raw_t)
+            lerp = lambda a, b: a + (b - a) * t
+            phase = prev_f[1] if raw_t < 0.5 else next_f[1]
+            return Lighting(
+                hour=h,
+                phase=phase,
+                brightness=lerp(prev_f[2], next_f[2]),
+                contrast=lerp(prev_f[3], next_f[3]),
+                saturation=lerp(prev_f[4], next_f[4]),
+                gamma=lerp(prev_f[5], next_f[5]),
+                temperature_k=round(lerp(prev_f[6], next_f[6])),
+            )
+    raise RuntimeError(f"Failed to interpolate lighting for hour {hour}")
+
+
+def validate_thresholds(low, high):
+    if not (0.0 <= low < high <= 1.0):
+        raise ValueError(f"Thresholds must satisfy 0 <= low < high <= 1 (got {low}, {high})")
+
+
+def select_profile(luminance, low=DEFAULT_LOW_THRESHOLD, high=DEFAULT_HIGH_THRESHOLD):
+    validate_thresholds(low, high)
+    if luminance < low:
+        return "mist"
+    if luminance < high:
+        return "frost"
+    return "ink"
+
+
+def require_ffmpeg():
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg is required for wallpaper lighting and luminance analysis.")
+    return ffmpeg
+
+
+def read_png_dimensions(path):
+    with path.open("rb") as handle:
+        header = handle.read(24)
+    if len(header) == 24 and header[:8] == b"\x89PNG\r\n\x1a\n" and header[12:16] == b"IHDR":
+        width, height = struct.unpack(">II", header[16:24])
+        return width, height
+    return None
+
+
+def refuse_symlink(path):
+    if path.is_symlink():
+        raise RuntimeError(f"Refusing symlink: {path}")
+
+
+def atomic_write_text(path, data):
+    refuse_symlink(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+        try:
+            tmp.write(data)
+            tmp.close()
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
+def run_cmd(args, timeout=30, check=True):
+    result = subprocess.run(args, text=True, capture_output=True, timeout=timeout)
+    if check and result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip() or f"{args[0]} exited {result.returncode}"
+        raise RuntimeError(detail)
+    return result
+
+
+def render_wallpaper(source, dest, lighting):
+    refuse_symlink(dest)
+    if source.resolve() == dest.resolve():
+        raise RuntimeError("Refusing to overwrite the source wallpaper.")
+    if not source.is_file():
+        raise RuntimeError(f"Source wallpaper not found: {source}")
+    ffmpeg = require_ffmpeg()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    vf = f"{lighting.ffmpeg_filter()},format=rgb24"
+    tmp_path = None
+    t0 = time.perf_counter()
+    try:
+        with tempfile.NamedTemporaryFile(dir=dest.parent, suffix=".png", delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+        run_cmd([ffmpeg, "-v", "error", "-y", "-i", str(source), "-vf", vf, str(tmp_path)], timeout=60)
+        os.replace(tmp_path, dest)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+    return (time.perf_counter() - t0) * 1000.0
+
+
+def measure_luminance(image_path):
+    ffmpeg = require_ffmpeg()
+    t0 = time.perf_counter()
+    result = subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-i",
+            str(image_path),
+            "-vf",
+            "scale=96:96:force_original_aspect_ratio=decrease",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ],
+        capture_output=True,
+        timeout=30,
+    )
+    if result.returncode:
+        raise RuntimeError(result.stderr.decode(errors="replace").strip() or "ffmpeg luminance read failed")
+    raw = result.stdout
+    if not raw or len(raw) % 3 != 0:
+        raise RuntimeError(f"Unexpected RGB buffer while measuring {image_path}")
+    pixels = len(raw) // 3
+    total = 0.0
+    for idx in range(0, len(raw), 3):
+        total += 0.2126 * raw[idx] + 0.7152 * raw[idx + 1] + 0.0722 * raw[idx + 2]
+    luma = total / (pixels * 255.0)
+    return luma, (time.perf_counter() - t0) * 1000.0
+
+
+def choose_wallpaper_setter(image_path):
+    target = str(image_path)
+    if shutil.which("omarchy-theme-bg-set"):
+        return ["omarchy-theme-bg-set", target]
+    if shutil.which("swww"):
+        return ["swww", "img", target]
+    if shutil.which("hyprctl"):
+        return ["hyprctl", "hyprpaper", "reload", f",{target}"]
+    return None
+
+
+def invoke_frost(frost_bin, profile, skip_unchanged=False):
+    if profile not in PROFILES:
+        raise ValueError(f"Invalid Frost profile: {profile}")
+    if not frost_bin.is_file() or not os.access(frost_bin, os.X_OK):
+        raise RuntimeError(f"Frost executable not found or not executable: {frost_bin}")
+    if skip_unchanged:
+        current = run_cmd([str(frost_bin), "status"], timeout=20).stdout.strip()
+        if current == profile:
+            return {"command": [str(frost_bin), "status"], "applied": False, "previous": current, "profile": profile}
+    cmd = [str(frost_bin), profile]
+    output = run_cmd(cmd, timeout=30).stdout.strip()
+    return {"command": cmd, "applied": True, "output": output, "profile": profile}
+
+
+def emit(payload, as_json, lines):
+    if as_json:
+        print(json.dumps(payload, indent=2))
+    else:
+        for line in lines:
+            print(line)
+
+
+def cmd_apply(args):
+    validate_thresholds(args.low_threshold, args.high_threshold)
+    hour = parse_hour(args.time)
+    lighting = lighting_for_hour(hour)
+    source = Path(args.wallpaper).expanduser().resolve()
+    frost_bin = Path(args.frost_bin).expanduser().resolve()
+    if not source.is_file():
+        raise RuntimeError(f"Source wallpaper not found: {source}")
+
+    live_session = bool(os.getenv("HYPRLAND_INSTANCE_SIGNATURE"))
+    wants_live = not args.dry_run and (not args.no_wallpaper or not args.no_opacity)
+    if wants_live and not live_session:
+        raise RuntimeError("Run adaptive/run apply in a Hyprland session (or pass --dry-run).")
+
+    explicit_output = Path(args.output).expanduser() if args.output else None
+    target_path = explicit_output or (state_dir() / "wallpaper.png")
+    if explicit_output is not None and not explicit_output.is_absolute():
+        target_path = Path.cwd() / explicit_output
+    refuse_symlink(target_path)
+
+    if args.dry_run and explicit_output is None:
+        with tempfile.TemporaryDirectory(prefix="frost-adaptive-dry-") as tmp:
+            probe_path = Path(tmp) / "wallpaper.png"
+            render_ms = render_wallpaper(source, probe_path, lighting)
+            luma, luma_ms = measure_luminance(probe_path)
+    else:
+        def _render_locked():
+            if not args.dry_run and explicit_output is None:
+                target_path.parent.mkdir(parents=True, exist_ok=True)
+                fd = os.open(target_path.parent, os.O_DIRECTORY)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                    return render_wallpaper(source, target_path, lighting), measure_luminance(target_path)
+                finally:
+                    os.close(fd)
+            return render_wallpaper(source, target_path, lighting), measure_luminance(target_path)
+
+        render_ms, (luma, luma_ms) = _render_locked()
+
+    profile = select_profile(luma, args.low_threshold, args.high_threshold)
+    setter_cmd = None if args.no_wallpaper else choose_wallpaper_setter(target_path)
+    wallpaper_applied = False
+    opacity_result = {"command": [str(frost_bin), profile], "applied": False, "profile": profile}
+
+    if not args.dry_run:
+        if not args.no_wallpaper:
+            if not setter_cmd:
+                raise RuntimeError(
+                    "No wallpaper setter found (expected omarchy-theme-bg-set, swww, or hyprctl). "
+                    "Pass --no-wallpaper to skip wallpaper switching."
+                )
+            run_cmd(setter_cmd, timeout=30)
+            wallpaper_applied = True
+        if not args.no_opacity:
+            opacity_result = invoke_frost(frost_bin, profile, skip_unchanged=args.skip_unchanged)
+        if wants_live:
+            atomic_write_text(
+                state_dir() / "state.json",
+                json.dumps(
+                    {
+                        "updated_at": datetime.now().isoformat(timespec="seconds"),
+                        "source": str(source),
+                        "output": str(target_path),
+                        "lighting": lighting.as_dict(),
+                        "luminance": round(luma, 4),
+                        "thresholds": {"low": args.low_threshold, "high": args.high_threshold},
+                        "profile": profile,
+                        "wallpaper_applied": wallpaper_applied,
+                        "opacity_applied": opacity_result["applied"],
+                    },
+                    indent=2,
+                )
+                + "\n",
+            )
+
+    payload = {
+        "dry_run": args.dry_run,
+        "source": str(source),
+        "output": str(target_path),
+        "lighting": lighting.as_dict(),
+        "luminance": round(luma, 4),
+        "thresholds": {"low": args.low_threshold, "high": args.high_threshold},
+        "profile": profile,
+        "render_ms": round(render_ms, 1),
+        "luminance_ms": round(luma_ms, 1),
+        "wallpaper_command": setter_cmd,
+        "wallpaper_applied": wallpaper_applied,
+        "frost": opacity_result,
+    }
+    mode = "dry-run" if args.dry_run else "applied"
+    lines = [
+        f"adaptive apply ({mode}): phase={lighting.phase} hour={lighting.hour:05.2f} "
+        f"luma={luma:.4f} profile={profile}",
+        f"render={render_ms:.1f}ms luma_scan={luma_ms:.1f}ms temp={lighting.temperature_k}K "
+        f"brightness={lighting.brightness:+.3f} gamma={lighting.gamma:.3f}",
+        f"wallpaper: {' '.join(setter_cmd) if setter_cmd else 'skipped'}"
+        f"{' (applied)' if wallpaper_applied else ''}",
+        f"frost: {' '.join(opacity_result['command'])}"
+        f"{' (applied)' if opacity_result['applied'] else ''}",
+    ]
+    emit(payload, args.json, lines)
+
+
+def normalize_interval(spec):
+    match = re.fullmatch(r"([1-9]\d*)(s|min|m|h)", spec.strip())
+    if not match:
+        raise ValueError(f"Invalid interval '{spec}'. Use positive values like 5m, 15min, 300s, or 1h.")
+    amount, unit = match[1], match[2]
+    if unit == "m":
+        unit = "min"
+    return f"{amount}{unit}"
+
+
+def systemd_quote(value):
+    escaped = str(value).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+    return f'"{escaped}"'
+
+
+def build_units(args, interval):
+    exec_parts = [Path(__file__).resolve(), "apply", "--skip-unchanged"]
+    if args.wallpaper:
+        exec_parts.extend(["--wallpaper", Path(args.wallpaper).expanduser().resolve()])
+    if args.frost_bin:
+        exec_parts.extend(["--frost-bin", Path(args.frost_bin).expanduser().resolve()])
+    if args.low_threshold != DEFAULT_LOW_THRESHOLD:
+        exec_parts.extend(["--low-threshold", str(args.low_threshold)])
+    if args.high_threshold != DEFAULT_HIGH_THRESHOLD:
+        exec_parts.extend(["--high-threshold", str(args.high_threshold)])
+    exec_start = " ".join(systemd_quote(part) for part in exec_parts)
+    service = (
+        "[Unit]\n"
+        "Description=Update Omarchy Frost adaptive wallpaper lighting and window opacity\n"
+        "ConditionEnvironment=HYPRLAND_INSTANCE_SIGNATURE\n"
+        "\n"
+        "[Service]\n"
+        "Type=oneshot\n"
+        f"WorkingDirectory={PLUGIN_ROOT}\n"
+        f"ExecStart={exec_start}\n"
+    )
+    timer = (
+        "[Unit]\n"
+        "Description=Schedule Omarchy Frost adaptive wallpaper lighting\n"
+        "\n"
+        "[Timer]\n"
+        "OnBootSec=1min\n"
+        f"OnUnitActiveSec={interval}\n"
+        "Persistent=true\n"
+        f"Unit={UNIT_NAME}.service\n"
+        "\n"
+        "[Install]\n"
+        "WantedBy=timers.target\n"
+    )
+    return service, timer
+
+
+def cmd_start(args):
+    validate_thresholds(args.low_threshold, args.high_threshold)
+    interval = normalize_interval(args.interval)
+    unit_dir = Path(args.unit_dir).expanduser() if args.unit_dir else default_unit_dir()
+    service_path = unit_dir / f"{UNIT_NAME}.service"
+    timer_path = unit_dir / f"{UNIT_NAME}.timer"
+    service_text, timer_text = build_units(args, interval)
+    commands = [
+        ["systemctl", "--user", "daemon-reload"],
+        ["systemctl", "--user", "enable", "--now", f"{UNIT_NAME}.timer"],
+    ]
+    if not args.dry_run:
+        if not args.no_systemctl and not shutil.which("systemctl"):
+            raise RuntimeError("systemctl not found; pass --no-systemctl to only write unit files.")
+        atomic_write_text(service_path, service_text)
+        atomic_write_text(timer_path, timer_text)
+        if not args.no_systemctl:
+            for cmd in commands:
+                run_cmd(cmd, timeout=20)
+        if args.apply_now:
+            apply_args = argparse.Namespace(
+                time=None,
+                wallpaper=args.wallpaper or str(DEFAULT_WALLPAPER),
+                frost_bin=args.frost_bin or str(DEFAULT_FROST),
+                output=None,
+                low_threshold=args.low_threshold,
+                high_threshold=args.high_threshold,
+                no_wallpaper=False,
+                no_opacity=False,
+                skip_unchanged=True,
+                dry_run=False,
+                json=False,
+            )
+            cmd_apply(apply_args)
+    payload = {
+        "dry_run": args.dry_run,
+        "interval": interval,
+        "unit_dir": str(unit_dir),
+        "service": str(service_path),
+        "timer": str(timer_path),
+        "systemctl_ran": not args.dry_run and not args.no_systemctl,
+        "commands": [] if args.no_systemctl else commands,
+    }
+    if args.dry_run:
+        payload["service_content"] = service_text
+        payload["timer_content"] = timer_text
+    lines = [
+        f"adaptive start ({'dry-run' if args.dry_run else 'configured'}): interval={interval}",
+        f"service: {service_path}",
+        f"timer: {timer_path}",
+        f"systemctl: {'ran' if payload['systemctl_ran'] else 'skipped'}",
+    ]
+    emit(payload, args.json, lines)
+
+
+def cmd_stop(args):
+    unit_dir = Path(args.unit_dir).expanduser() if args.unit_dir else default_unit_dir()
+    service_path = unit_dir / f"{UNIT_NAME}.service"
+    timer_path = unit_dir / f"{UNIT_NAME}.timer"
+    ran_systemctl = False
+    removed = []
+    if not args.dry_run:
+        if not args.no_systemctl:
+            if not shutil.which("systemctl"):
+                raise RuntimeError("systemctl not found; pass --no-systemctl to only remove unit files.")
+            run_cmd(["systemctl", "--user", "disable", "--now", f"{UNIT_NAME}.timer"], timeout=20, check=False)
+            ran_systemctl = True
+        if args.remove_units:
+            for path in (timer_path, service_path):
+                refuse_symlink(path)
+                if path.exists():
+                    path.unlink()
+                    removed.append(str(path))
+            if ran_systemctl:
+                run_cmd(["systemctl", "--user", "daemon-reload"], timeout=20, check=False)
+    payload = {
+        "dry_run": args.dry_run,
+        "unit_dir": str(unit_dir),
+        "timer": str(timer_path),
+        "service": str(service_path),
+        "systemctl_ran": ran_systemctl,
+        "removed_units": removed,
+    }
+    lines = [
+        f"adaptive stop ({'dry-run' if args.dry_run else 'done'}): {UNIT_NAME}.timer",
+        f"systemctl: {'ran' if ran_systemctl else 'skipped'}",
+        f"removed: {', '.join(removed) if removed else 'none'}",
+    ]
+    emit(payload, args.json, lines)
+
+
+def query_hyprctl_json(hyprctl, argv):
+    t0 = time.perf_counter()
+    res = run_cmd([hyprctl, *argv], timeout=10)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    return json.loads(res.stdout), elapsed_ms
+
+
+def option_value(data):
+    if isinstance(data, dict):
+        for key in ("int", "float", "str"):
+            if key in data:
+                return data[key]
+    return data
+
+
+def probe_hyprland(probes, wallpaper_dims):
+    hyprctl = shutil.which("hyprctl")
+    signature = os.getenv("HYPRLAND_INSTANCE_SIGNATURE")
+    if not signature:
+        return {"available": False, "reason": "HYPRLAND_INSTANCE_SIGNATURE is not set", "warnings": []}
+    if not hyprctl:
+        return {"available": False, "reason": "hyprctl is not installed on PATH", "warnings": []}
+
+    raw = {}
+    errors = {}
+    for key, argv in READONLY_HYPRCTL:
+        try:
+            value, _ = query_hyprctl_json(hyprctl, argv)
+            raw[key] = value
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+            errors[key] = str(exc)
+
+    latencies = []
+    for _ in range(probes):
+        try:
+            _, elapsed = query_hyprctl_json(hyprctl, ("-j", "monitors"))
+            latencies.append(elapsed)
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+            errors["ipc_probe"] = str(exc)
+            break
+
+    warnings = []
+    monitors = raw.get("monitors") if isinstance(raw.get("monitors"), list) else []
+    clients = raw.get("clients") if isinstance(raw.get("clients"), list) else []
+    config_errors = raw.get("configerrors") if isinstance(raw.get("configerrors"), list) else []
+    blur_enabled = option_value(raw.get("blur_enabled"))
+    blur_size = option_value(raw.get("blur_size"))
+    blur_passes = option_value(raw.get("blur_passes"))
+    rounding = option_value(raw.get("rounding"))
+    animations_enabled = option_value(raw.get("animations_enabled"))
+
+    if config_errors:
+        warnings.append(f"Hyprland reports {len(config_errors)} config error(s).")
+    if blur_enabled == 0:
+        warnings.append("decoration:blur:enabled is 0; Frost backdrop blur is inactive.")
+    if animations_enabled == 0:
+        warnings.append("animations:enabled is 0; Frost transitions may be disabled.")
+    if isinstance(blur_passes, (int, float)) and blur_passes >= 4:
+        warnings.append(f"decoration:blur:passes={blur_passes} is heavy on GPU fill-rate.")
+    if isinstance(blur_size, (int, float)) and blur_size >= 8:
+        warnings.append(f"decoration:blur:size={blur_size} may increase compositor blur cost.")
+    if os.getenv("WLR_RENDERER", "").lower() == "pixman" or os.getenv("LIBGL_ALWAYS_SOFTWARE") == "1":
+        warnings.append("Software rendering environment detected; blur and shadows may degrade.")
+    if wallpaper_dims and monitors:
+        w_img, h_img = wallpaper_dims
+        max_w = max((m.get("width", 0) for m in monitors if isinstance(m, dict)), default=0)
+        max_h = max((m.get("height", 0) for m in monitors if isinstance(m, dict)), default=0)
+        if w_img < max_w or h_img < max_h:
+            warnings.append(
+                f"Wallpaper {w_img}x{h_img} is smaller than largest monitor {max_w}x{max_h}."
+            )
+
+    lat_sorted = sorted(latencies)
+    ipc_stats = None
+    if lat_sorted:
+        p95_idx = min(len(lat_sorted) - 1, math.ceil(0.95 * len(lat_sorted)) - 1)
+        ipc_stats = {
+            "probes": len(lat_sorted),
+            "min_ms": round(lat_sorted[0], 2),
+            "avg_ms": round(sum(lat_sorted) / len(lat_sorted), 2),
+            "p95_ms": round(lat_sorted[p95_idx], 2),
+            "max_ms": round(lat_sorted[-1], 2),
+        }
+
+    return {
+        "available": True,
+        "read_only": True,
+        "version": raw.get("version"),
+        "monitor_count": len(monitors),
+        "monitors": [
+            {
+                "name": m.get("name"),
+                "width": m.get("width"),
+                "height": m.get("height"),
+                "refresh_rate": m.get("refreshRate"),
+                "scale": m.get("scale"),
+            }
+            for m in monitors
+            if isinstance(m, dict)
+        ],
+        "client_count": len(clients),
+        "config_errors": config_errors,
+        "options": {
+            "blur_enabled": blur_enabled,
+            "blur_size": blur_size,
+            "blur_passes": blur_passes,
+            "rounding": rounding,
+            "animations_enabled": animations_enabled,
+        },
+        "ipc_latency": ipc_stats,
+        "query_errors": errors,
+        "warnings": warnings,
+    }
+
+
+def benchmark_wallpaper(source, phases, samples, low, high):
+    if not source.is_file():
+        raise RuntimeError(f"Source wallpaper not found: {source}")
+    results = []
+    with tempfile.TemporaryDirectory(prefix="frost-adaptive-bench-") as tmp:
+        out_path = Path(tmp) / "bench.png"
+        for phase in phases:
+            if phase not in PHASE_HOURS:
+                raise ValueError(f"Unknown phase '{phase}'. Choose from: {', '.join(PHASE_HOURS)}")
+            lighting = lighting_for_hour(PHASE_HOURS[phase])
+            render_times = []
+            luma_times = []
+            luma = 0.0
+            size_bytes = 0
+            for _ in range(samples):
+                r_ms = render_wallpaper(source, out_path, lighting)
+                luma, l_ms = measure_luminance(out_path)
+                render_times.append(r_ms)
+                luma_times.append(l_ms)
+                size_bytes = out_path.stat().st_size
+            results.append(
+                {
+                    "phase": phase,
+                    "hour": lighting.hour,
+                    "luminance": round(luma, 4),
+                    "profile": select_profile(luma, low, high),
+                    "avg_render_ms": round(sum(render_times) / len(render_times), 1),
+                    "avg_luminance_ms": round(sum(luma_times) / len(luma_times), 1),
+                    "output_bytes": size_bytes,
+                }
+            )
+    by_phase = {item["phase"]: item["luminance"] for item in results}
+    ordering_ok = None
+    if all(p in by_phase for p in ("night", "dusk", "midday")):
+        ordering_ok = by_phase["night"] < by_phase["dusk"] < by_phase["midday"]
+    return {"samples": samples, "phases": results, "ordering_ok": ordering_ok}
+
+
+def cmd_benchmark(args):
+    validate_thresholds(args.low_threshold, args.high_threshold)
+    if args.samples < 1 or args.samples > 10:
+        raise ValueError("--samples must be between 1 and 10")
+    if args.ipc_probes < 1 or args.ipc_probes > 50:
+        raise ValueError("--ipc-probes must be between 1 and 50")
+
+    source = Path(args.wallpaper).expanduser().resolve()
+    frost_bin = Path(args.frost_bin).expanduser().resolve()
+    wallpaper_dims = read_png_dimensions(source) if source.is_file() else None
+    phases = [part.strip() for part in args.phases.split(",") if part.strip()]
+
+    wallpaper_bench = None
+    if not args.skip_wallpaper:
+        wallpaper_bench = benchmark_wallpaper(source, phases, args.samples, args.low_threshold, args.high_threshold)
+
+    hyprland = probe_hyprland(args.ipc_probes, wallpaper_dims)
+    checks = {
+        "wallpaper_exists": source.is_file(),
+        "wallpaper_dimensions": list(wallpaper_dims) if wallpaper_dims else None,
+        "frost_executable": frost_bin.is_file() and os.access(frost_bin, os.X_OK),
+        "ffmpeg_available": bool(shutil.which("ffmpeg")),
+        "wallpaper_setter": choose_wallpaper_setter(source)[0] if choose_wallpaper_setter(source) else None,
+        "systemctl_available": bool(shutil.which("systemctl")),
+    }
+    payload = {
+        "read_only": True,
+        "checks": checks,
+        "wallpaper_benchmark": wallpaper_bench,
+        "hyprland": hyprland,
+    }
+    lines = [
+        "adaptive benchmark (read-only)",
+        f"assets: wallpaper={'ok' if checks['wallpaper_exists'] else 'missing'}"
+        f"{f' ({wallpaper_dims[0]}x{wallpaper_dims[1]})' if wallpaper_dims else ''} "
+        f"frost={'ok' if checks['frost_executable'] else 'missing'} "
+        f"ffmpeg={'ok' if checks['ffmpeg_available'] else 'missing'} "
+        f"setter={checks['wallpaper_setter'] or 'none'}",
+    ]
+    if wallpaper_bench:
+        for item in wallpaper_bench["phases"]:
+            lines.append(
+                f"phase={item['phase']:<12s} luma={item['luminance']:.4f} profile={item['profile']:<5s} "
+                f"render={item['avg_render_ms']:.1f}ms scan={item['avg_luminance_ms']:.1f}ms "
+                f"bytes={item['output_bytes']}"
+            )
+        if wallpaper_bench["ordering_ok"] is not None:
+            lines.append(f"luminance ordering (night < dusk < midday): {'ok' if wallpaper_bench['ordering_ok'] else 'FAILED'}")
+    if hyprland["available"]:
+        ipc = hyprland["ipc_latency"]
+        opts = hyprland["options"]
+        ipc_text = f"avg={ipc['avg_ms']}ms p95={ipc['p95_ms']}ms" if ipc else "unavailable"
+        lines.append(
+            f"hyprland: monitors={hyprland['monitor_count']} clients={hyprland['client_count']} "
+            f"blur={opts['blur_enabled']}({opts['blur_size']}/{opts['blur_passes']}) "
+            f"rounding={opts['rounding']} anim={opts['animations_enabled']} "
+            f"errors={len(hyprland['config_errors'])} ipc={ipc_text}"
+        )
+        for warning in hyprland["warnings"]:
+            lines.append(f"warning: {warning}")
+    else:
+        lines.append(f"hyprland: skipped ({hyprland['reason']})")
+
+    emit(payload, args.json, lines)
+
+    if args.strict:
+        failed = (
+            not checks["wallpaper_exists"]
+            or not checks["frost_executable"]
+            or (wallpaper_bench is not None and wallpaper_bench["ordering_ok"] is False)
+            or (hyprland["available"] and bool(hyprland["config_errors"]))
+        )
+        if failed:
+            sys.exit(1)
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--wallpaper", default=str(DEFAULT_WALLPAPER), help="Source wallpaper path.")
+    common.add_argument("--frost-bin", default=str(DEFAULT_FROST), help="Path to ../frost executable.")
+    common.add_argument("--low-threshold", type=float, default=DEFAULT_LOW_THRESHOLD)
+    common.add_argument("--high-threshold", type=float, default=DEFAULT_HIGH_THRESHOLD)
+    common.add_argument("--json", action="store_true", help="Emit JSON output.")
+
+    p_apply = sub.add_parser("apply", parents=[common], help="Render lit wallpaper and apply adaptive Frost opacity.")
+    p_apply.add_argument("--time", help="Override local clock (HH:MM, HH:MM:SS, or ISO timestamp).")
+    p_apply.add_argument("--output", help="Destination path for rendered PNG (default: XDG state dir).")
+    p_apply.add_argument("--no-wallpaper", action="store_true", help="Skip desktop wallpaper switching.")
+    p_apply.add_argument("--no-opacity", action="store_true", help="Skip invoking ../frost.")
+    p_apply.add_argument("--skip-unchanged", action="store_true", help="Skip reload if ../frost status already matches.")
+    p_apply.add_argument("--dry-run", action="store_true", help="Measure and print actions without applying live changes.")
+    p_apply.set_defaults(func=cmd_apply)
+
+    p_start = sub.add_parser("start", parents=[common], help="Write and enable optional systemd user timer.")
+    p_start.add_argument("--interval", default=DEFAULT_INTERVAL, help="Timer interval (e.g. 5m, 15min, 300s, 1h).")
+    p_start.add_argument("--unit-dir", help="Override systemd user unit directory.")
+    p_start.add_argument("--apply-now", action="store_true", help="Run apply immediately after enabling.")
+    p_start.add_argument("--no-systemctl", action="store_true", help="Write unit files without invoking systemctl.")
+    p_start.add_argument("--dry-run", action="store_true", help="Print unit configuration without writing files.")
+    p_start.set_defaults(func=cmd_start)
+
+    p_stop = sub.add_parser("stop", help="Disable optional systemd user timer.")
+    p_stop.add_argument("--unit-dir", help="Override systemd user unit directory.")
+    p_stop.add_argument("--remove-units", action="store_true", help="Delete frost-adaptive unit files.")
+    p_stop.add_argument("--no-systemctl", action="store_true", help="Skip systemctl invocation.")
+    p_stop.add_argument("--dry-run", action="store_true", help="Print stop actions without making changes.")
+    p_stop.add_argument("--json", action="store_true", help="Emit JSON output.")
+    p_stop.set_defaults(func=cmd_stop)
+
+    p_bench = sub.add_parser("benchmark", parents=[common], help="Run read-only Hyprland and lighting benchmark.")
+    p_bench.add_argument("--phases", default="night,dusk,midday", help="Comma-separated phases to render.")
+    p_bench.add_argument("--samples", type=int, default=1, help="Render samples per phase (1-10).")
+    p_bench.add_argument("--ipc-probes", type=int, default=5, help="Read-only hyprctl IPC probes (1-50).")
+    p_bench.add_argument("--skip-wallpaper", action="store_true", help="Only inspect environment and Hyprland.")
+    p_bench.add_argument("--strict", action="store_true", help="Exit non-zero on missing assets or config errors.")
+    p_bench.set_defaults(func=cmd_benchmark)
+
+    return parser
+
+
+def main():
+    args = build_parser().parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+        sys.exit(f"adaptive: {exc}")

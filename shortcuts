@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Install opt-in Omarchy shortcuts without modifying user bindings."""
+
+from pathlib import Path
+import json, os, shlex, subprocess, sys, tempfile
+
+root = Path(__file__).resolve().parent
+state = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state")
+path = state / "omarchy/toggles/hypr/zz-frost-shortcuts.lua"
+marker = "-- Frost shortcuts v1\n"
+
+
+def write(text):
+    if text is None:
+        path.unlink(missing_ok=True)
+        return
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as f:
+        f.write(text)
+    os.replace(f.name, path)
+
+
+def command(*args):
+    return subprocess.check_output(["hyprctl", *args], text=True, timeout=10).strip()
+
+
+if sys.argv[1:] not in (["on"], ["off"], ["hermes"]):
+    sys.exit("Usage: ./shortcuts on|hermes|off")
+if not os.getenv("HYPRLAND_INSTANCE_SIGNATURE") or not path.parent.is_dir():
+    sys.exit("Run in Omarchy 4 after installing Frost")
+if path.is_symlink() or (path.exists() and not path.read_text().startswith(marker)):
+    sys.exit(f"Refusing to overwrite {path}")
+backup = path.read_text() if path.exists() else None
+bindings = [
+    ("F9", "Settings", "settings"),
+    ("F10", "Search", "productivity/run", "search"),
+    ("F11", "Overview", "productivity/run", "overview"),
+    ("F12", "Sidebar", "assistant/run", "sidebar"),
+]
+if sys.argv[1] == "hermes":
+    bindings.append(("SPACE", "Hermes", "assistant/run", "palette"))
+text = marker
+for key, title, script, *args in bindings:
+    action = shlex.join([str(root / script), *args])
+    method = "rebind" if key == "SPACE" else "bind"
+    text += f'o.{method}("SUPER + {key}", "Frost {title}", {json.dumps(action, ensure_ascii=False)})\n'
+before = json.loads(command("-j", "configerrors"))
+try:
+    write(None if sys.argv[1] == "off" else text)
+    if command("reload") != "ok":
+        raise SystemExit("Failed to reload")
+    errors = set(json.loads(command("-j", "configerrors"))) - set(before)
+    if errors:
+        raise SystemExit("\n".join(errors))
+except BaseException:
+    write(backup)
+    command("reload")
+    raise

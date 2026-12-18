@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""Opt-in AI desktop assistant CLI/GTK runner for Omarchy Frost."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import sys
+
+# Ensure sibling package imports resolve regardless of current working directory.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from assistant.core import (
+    Attachment,
+    ContextBundle,
+    confirm_bundle_cli,
+    read_clipboard,
+)
+from assistant.desktop import (
+    capture_screen,
+    ocr_image,
+    prompt_with_wofi,
+    record_audio_once,
+    transcribe_audio_local,
+)
+from assistant.gui import gui_available, launch_gui
+from assistant.hermes import (
+    build_chat_command,
+    fetch_agents_snapshot,
+    format_snapshot_text,
+    load_snapshot_file,
+    send_reviewed,
+)
+from assistant.semantic import SemanticIndex
+
+
+def _add_review_flags(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--model", help="Optional Hermes model override.")
+    p.add_argument("--unsafe-tools", action="store_true", help="Omit --safe-mode when calling Hermes.")
+    p.add_argument("--max-turns", type=int, help="Optional Hermes --max-turns limit.")
+    p.add_argument("--dry-run", action="store_true", help="Print review packet without sending.")
+    p.add_argument("--yes", action="store_true", help="Approve sending after reviewing flags (required non-TTY).")
+    p.add_argument("--redact", action="store_true", help="Mask secret-like patterns before review/send.")
+    p.add_argument("--allow-secrets", action="store_true", help="Allow sending even if secret warnings fire.")
+    p.add_argument("--cli", action="store_true", help="Force terminal mode instead of GTK.")
+    p.add_argument("--gui", action="store_true", help="Open GTK 4 window (requires Wayland/X11 display).")
+
+
+def _execute_reviewed_cli(bundle: ContextBundle, args: argparse.Namespace) -> int:
+    safe_mode = not args.unsafe_tools
+    cmd = build_chat_command(
+        model=args.model,
+        safe_mode=safe_mode,
+        max_turns=args.max_turns,
+        image_paths=bundle.image_paths(),
+    )
+    approved = confirm_bundle_cli(
+        bundle,
+        cmd,
+        dry_run=args.dry_run,
+        assume_yes=args.yes,
+        redact=args.redact,
+        allow_secrets=args.allow_secrets,
+    )
+    if args.dry_run:
+        return 0
+    if not approved:
+        return 2
+    res = send_reviewed(
+        bundle,
+        model=args.model,
+        safe_mode=safe_mode,
+        max_turns=args.max_turns,
+    )
+    if not res.ok:
+        print(f"Hermes error: {res.error}", file=sys.stderr)
+        return 1
+    print(res.output)
+    return 0
+
+
+def _want_gui(args: argparse.Namespace, *, has_cli_action: bool) -> bool:
+    if getattr(args, "gui", False):
+        return True
+    if getattr(args, "cli", False) or has_cli_action:
+        return False
+    return gui_available()
+
+
+def _load_text_file(path_str: str) -> str:
+    path = Path(path_str).expanduser()
+    if path.is_symlink() or not path.is_file():
+        raise FileNotFoundError(f"Refusing missing or symlink file: {path_str}")
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def cmd_palette(args: argparse.Namespace) -> int:
+    prompt = args.prompt or ""
+    if args.wofi and not prompt:
+        picked = prompt_with_wofi("Frost Palette")
+        if not picked:
+            print("Cancelled.", file=sys.stderr)
+            return 0
+        prompt = picked
+    attachments: list[Attachment] = []
+    if args.context_file:
+        attachments.append(Attachment(kind="file", source=args.context_file, content=_load_text_file(args.context_file)))
+    if args.clipboard:
+        attachments.append(Attachment(kind="text", source="clipboard", content=read_clipboard()))
+    if args.context:
+        attachments.append(Attachment(kind="text", source="inline", content=args.context))
+
+    has_action = bool(prompt or args.dry_run or args.yes)
+    if _want_gui(args, has_cli_action=has_action):
+        ctx_text = "\n\n".join(a.content for a in attachments if a.content)
+        return launch_gui("palette", prompt=prompt, context=ctx_text, model=args.model, safe_mode=not args.unsafe_tools)
+
+    if not prompt:
+        print("palette requires --prompt (or --wofi, or a desktop session for GTK).", file=sys.stderr)
+        return 2
+    bundle = ContextBundle(feature="palette", prompt=prompt, attachments=attachments)
+    return _execute_reviewed_cli(bundle, args)
+
+
+def cmd_screen(args: argparse.Namespace) -> int:
+    result = None
+    if args.image:
+        result = ocr_image(Path(args.image))
+    elif args.capture or args.region:
+        result = capture_screen(region=args.region, output_path=Path(args.output) if args.output else None, run_ocr=not args.no_ocr)
+
+    has_action = bool(result or args.dry_run or args.yes)
+    if _want_gui(args, has_cli_action=has_action):
+        return launch_gui(
+            "screen",
+            prompt=args.prompt,
+            context=result.ocr_text if result else "",
+            image_path=result.image_path if (result and args.attach_image) else None,
+            model=args.model,
+            safe_mode=not args.unsafe_tools,
+        )
+
+    if result is None:
+        print("screen requires --capture, --region, or --image PATH (or a desktop session for GTK).", file=sys.stderr)
+        return 2
+    if result.warning:
+        print(f"Note: {result.warning}", file=sys.stderr)
+    attachments: list[Attachment] = []
+    if result.ocr_text:
+        attachments.append(Attachment(kind="text", source=f"ocr:{result.image_path}", content=result.ocr_text))
+    if args.attach_image:
+        attachments.append(Attachment(kind="image", source="screenshot", path=result.image_path))
+    if not attachments:
+        print(f"Captured {result.image_path} (no OCR text extracted; pass --attach-image to stage image).")
+        return 0
+    bundle = ContextBundle(feature="screen", prompt=args.prompt, attachments=attachments)
+    return _execute_reviewed_cli(bundle, args)
+
+
+def cmd_voice(args: argparse.Namespace) -> int:
+    transcript = args.transcript or ""
+    if args.transcript_file:
+        transcript = _load_text_file(args.transcript_file).strip()
+    audio_note = ""
+    if args.record:
+        audio = record_audio_once(duration_sec=args.duration, output_path=Path(args.output) if args.output else None)
+        draft = transcribe_audio_local(audio)
+        audio_note = draft.warning
+        if draft.transcript:
+            transcript = draft.transcript
+    elif args.audio:
+        draft = transcribe_audio_local(Path(args.audio))
+        audio_note = draft.warning
+        if draft.transcript:
+            transcript = draft.transcript
+
+    has_action = bool(transcript or args.record or args.audio or args.dry_run or args.yes)
+    if _want_gui(args, has_cli_action=has_action):
+        return launch_gui("voice", transcript=transcript, model=args.model, safe_mode=not args.unsafe_tools)
+
+    if audio_note:
+        print(f"Note: {audio_note}", file=sys.stderr)
+    if not transcript:
+        print("No transcript available to review. Provide --transcript, --transcript-file, or install local whisper.", file=sys.stderr)
+        return 2
+    bundle = ContextBundle(
+        feature="voice",
+        prompt=transcript,
+        attachments=[],
+    )
+    return _execute_reviewed_cli(bundle, args)
+
+
+def cmd_agents(args: argparse.Namespace) -> int:
+    snapshot_path = Path(args.snapshot) if args.snapshot else None
+    if _want_gui(args, has_cli_action=args.cli or args.json or args.no_probe or bool(snapshot_path)):
+        return launch_gui("agents", snapshot_path=snapshot_path, probe=not args.no_probe)
+
+    if snapshot_path:
+        snap = load_snapshot_file(snapshot_path)
+    else:
+        snap = fetch_agents_snapshot(probe=not args.no_probe)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "available": snap.available,
+                    "hermes_path": snap.hermes_path,
+                    "source": snap.source,
+                    "status": snap.status_text,
+                    "cron": snap.cron_text,
+                    "kanban": snap.kanban_text,
+                    "warnings": snap.warnings,
+                    "errors": snap.errors,
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(format_snapshot_text(snap))
+    return 0
+
+
+def cmd_sidebar(args: argparse.Namespace) -> int:
+    if args.cli:
+        print(
+            "Frost Assistant Sidebar requires a Wayland/X11 GTK 4 session.\n"
+            "In terminal mode, run individual subcommands: palette, screen, voice, semantic, agents."
+        )
+        return 0
+    return launch_gui(
+        "sidebar",
+        index_path=Path(args.db) if args.db else None,
+        snapshot_path=Path(args.snapshot) if args.snapshot else None,
+        probe=args.probe,
+        model=args.model,
+        safe_mode=not args.unsafe_tools,
+    )
+
+
+def cmd_semantic(args: argparse.Namespace) -> int:
+    index = SemanticIndex(Path(args.db) if args.db else None)
+    if args.action == "gui" or (args.action is None and _want_gui(args, has_cli_action=False)):
+        return launch_gui("semantic", index_path=index.db_path)
+    if args.action == "index":
+        stats = index.index_paths([Path(p) for p in args.paths], include_hidden=args.include_hidden)
+        print(json.dumps(stats, indent=2) if args.json else (
+            f"Indexed {stats['indexed']} file(s), unchanged {stats['unchanged']}, "
+            f"removed {stats['removed']}, skipped {stats['skipped']}."
+        ))
+        return 0
+    if args.action == "search":
+        hits = index.search(args.query, limit=args.limit)
+        if args.json:
+            print(
+                json.dumps(
+                    [
+                        {
+                            "score": h.score,
+                            "path": h.path,
+                            "start_line": h.start_line,
+                            "end_line": h.end_line,
+                            "snippet": h.snippet,
+                            "secret_warnings": h.secret_warnings,
+                        }
+                        for h in hits
+                    ],
+                    indent=2,
+                )
+            )
+            return 0
+        if not hits:
+            print("No matches.")
+            return 0
+        for h in hits:
+            warn = f" [SECRET WARN: {', '.join(h.secret_warnings)}]" if h.secret_warnings else ""
+            print(f"[{h.score:.4f}] {h.path}:{h.start_line}-{h.end_line}{warn}")
+            for line in h.snippet.splitlines()[:6]:
+                print(f"  {line}")
+            print()
+        if args.ask:
+            attachments = [
+                Attachment(kind="file", source=f"{h.path}:{h.start_line}-{h.end_line}", content=h.snippet)
+                for h in hits
+            ]
+            bundle = ContextBundle(feature="semantic", prompt=args.ask, attachments=attachments)
+            return _execute_reviewed_cli(bundle, args)
+        return 0
+    if args.action == "status":
+        info = index.status()
+        print(json.dumps(info, indent=2) if args.json else (
+            f"Index: {info['db_path']}\nExists: {info['exists']}\nFiles: {info['files']}\n"
+            f"Chunks: {info['chunks']}\nRoots: {', '.join(info['roots']) or '(none)'}"
+        ))
+        return 0
+    if args.action == "clear":
+        removed = index.clear()
+        print("Index removed." if removed else "No index file present.")
+        return 0
+    print("semantic requires an action: index, search, status, clear, or gui.", file=sys.stderr)
+    return 2
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="assistant/run",
+        description="Opt-in AI desktop features for Omarchy Frost (explicit review before sending).",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_pal = sub.add_parser("palette", help="AI command palette with explicit review before sending.")
+    p_pal.add_argument("--prompt", "-p", help="Prompt text.")
+    p_pal.add_argument("--context", help="Inline context text.")
+    p_pal.add_argument("--context-file", help="Path to a text file to stage for review.")
+    p_pal.add_argument("--clipboard", action="store_true", help="Explicitly read clipboard via wl-paste.")
+    p_pal.add_argument("--wofi", action="store_true", help="Prompt for input using wofi --dmenu.")
+    _add_review_flags(p_pal)
+    p_pal.set_defaults(func=cmd_palette)
+
+    p_scr = sub.add_parser("screen", help="Manual screen capture + local OCR review helper.")
+    p_scr.add_argument("--capture", action="store_true", help="Capture full screen once via grim.")
+    p_scr.add_argument("--region", action="store_true", help="Select region once via slurp + grim.")
+    p_scr.add_argument("--image", help="Run OCR on an existing image file.")
+    p_scr.add_argument("--output", help="Destination path for captured PNG.")
+    p_scr.add_argument("--no-ocr", action="store_true", help="Skip local tesseract OCR.")
+    p_scr.add_argument("--attach-image", action="store_true", help="Explicitly stage image path for Hermes --image.")
+    p_scr.add_argument("--prompt", "-p", default="Analyze this screen context carefully.", help="Review prompt.")
+    _add_review_flags(p_scr)
+    p_scr.set_defaults(func=cmd_screen)
+
+    p_ag = sub.add_parser("agents", help="Read-only local Hermes agents dashboard (no polling).")
+    p_ag.add_argument("--snapshot", help="Load an offline JSON snapshot instead of calling Hermes.")
+    p_ag.add_argument("--no-probe", action="store_true", help="Skip querying Hermes CLI.")
+    p_ag.add_argument("--json", action="store_true", help="Emit JSON output.")
+    p_ag.add_argument("--cli", action="store_true", help="Force terminal output.")
+    p_ag.add_argument("--gui", action="store_true", help="Force GTK 4 dashboard window.")
+    p_ag.set_defaults(func=cmd_agents)
+
+    p_sb = sub.add_parser("sidebar", help="Opt-in Frost Liquid GTK 4 companion sidebar.")
+    p_sb.add_argument("--db", help="Semantic index SQLite path.")
+    p_sb.add_argument("--snapshot", help="Offline JSON snapshot for Agents tab.")
+    p_sb.add_argument("--probe", action="store_true", help="Run one-shot Hermes snapshot on launch.")
+    p_sb.add_argument("--model", help="Optional Hermes model override.")
+    p_sb.add_argument("--unsafe-tools", action="store_true", help="Omit --safe-mode when calling Hermes.")
+    p_sb.add_argument("--cli", action="store_true", help="Print headless hint and exit.")
+    p_sb.set_defaults(func=cmd_sidebar)
+
+    p_vo = sub.add_parser("voice", help="Push-to-record / local whisper transcript review helper.")
+    p_vo.add_argument("--record", action="store_true", help="Record a single bounded clip.")
+    p_vo.add_argument("--duration", type=int, default=8, help="Recording length in seconds (1-60).")
+    p_vo.add_argument("--output", help="Destination WAV file path.")
+    p_vo.add_argument("--audio", help="Transcribe an existing local audio file with whisper.")
+    p_vo.add_argument("--transcript", help="Draft transcript text to review.")
+    p_vo.add_argument("--transcript-file", help="Path to a transcript file to review.")
+    _add_review_flags(p_vo)
+    p_vo.set_defaults(func=cmd_voice)
+
+    p_sem = sub.add_parser("semantic", help="Local SQLite semantic file search (no external AI).")
+    p_sem.add_argument("--db", help="Override SQLite index file path.")
+    p_sem.add_argument("--json", action="store_true", help="Emit JSON output.")
+    p_sem.add_argument("--cli", action="store_true", help="Force terminal mode.")
+    p_sem.add_argument("--gui", action="store_true", help="Force GTK 4 search window.")
+    sem_sub = p_sem.add_subparsers(dest="action")
+
+    s_idx = sem_sub.add_parser("index", help="Index explicit directory or file paths.")
+    s_idx.add_argument("paths", nargs="+", help="Directories or files to index.")
+    s_idx.add_argument("--include-hidden", action="store_true", help="Include dotfiles (sensitive names still skipped).")
+
+    s_q = sem_sub.add_parser("search", help="Search the local index.")
+    s_q.add_argument("query", help="Search query.")
+    s_q.add_argument("--limit", type=int, default=8, help="Max results.")
+    s_q.add_argument("--ask", help="Stage matched snippets into a reviewed Hermes prompt.")
+    _add_review_flags(s_q)
+
+    sem_sub.add_parser("status", help="Show index statistics.")
+    sem_sub.add_parser("clear", help="Delete the local index file.")
+    sem_sub.add_parser("gui", help="Open GTK 4 semantic search window.")
+    p_sem.set_defaults(func=cmd_semantic)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except (OSError, RuntimeError, ValueError, FileNotFoundError) as exc:
+        print(f"Frost Assistant: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

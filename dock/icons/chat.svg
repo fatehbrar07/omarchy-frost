@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="cht-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#456e78" stop-opacity="0.93"/>
+      <stop offset="56%" stop-color="#222a3d" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#141826" stop-opacity="0.98"/>
+    </linearGradient>
+    <radialGradient id="cht-glow" cx="0.28" cy="0.24" r="0.68">
+      <stop offset="0%" stop-color="#bbf4ef" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#201c2b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cht-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff4e8" stop-opacity="0.74"/>
+      <stop offset="50%" stop-color="#acdabd" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#d3aff7" stop-opacity="0.50"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#cht-bg)"/>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#cht-glow)"/>
+  <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="15.25" fill="none" stroke="url(#cht-rim)" stroke-width="1.5"/>
+  <path d="M18 22 A6 6 0 0 1 24 16 H40 A6 6 0 0 1 46 22 V33 A6 6 0 0 1 40 39 H28 L20 46 V39 H24 A6 6 0 0 1 18 33 Z" fill="#acdabd" fill-opacity="0.28" stroke="#eee8fc" stroke-opacity="0.82" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="26" cy="27.5" r="2.2" fill="#efc4a6"/>
+  <circle cx="32" cy="27.5" r="2.2" fill="#fff4e8"/>
+  <circle cx="38" cy="27.5" r="2.2" fill="#acdabd"/>
+</svg>

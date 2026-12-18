@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="term-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3c334f" stop-opacity="0.96"/>
+      <stop offset="55%" stop-color="#201c2b" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#13101d" stop-opacity="0.98"/>
+    </linearGradient>
+    <radialGradient id="term-glow" cx="0.24" cy="0.18" r="0.72">
+      <stop offset="0%" stop-color="#efc4a6" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#d3aff7" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#201c2b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="term-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff4e8" stop-opacity="0.72"/>
+      <stop offset="45%" stop-color="#d3aff7" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#efc4a6" stop-opacity="0.52"/>
+    </linearGradient>
+    <linearGradient id="term-sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff4e8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#fff4e8" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#term-bg)"/>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#term-glow)"/>
+  <path d="M20 7 H44 A13 13 0 0 1 57 20 V26 Q32 34 7 24 V20 A13 13 0 0 1 20 7 Z" fill="url(#term-sheen)"/>
+  <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="15.25" fill="none" stroke="url(#term-rim)" stroke-width="1.5"/>
+  <path d="M19 23 L29 32 L19 41" fill="none" stroke="#efc4a6" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="33" y="37" width="13" height="4.2" rx="2.1" fill="#eee8fc" fill-opacity="0.92"/>
+  <circle cx="47" cy="21" r="2.2" fill="#acdabd" fill-opacity="0.88"/>
+</svg>

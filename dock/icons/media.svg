@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="med-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3c6e69" stop-opacity="0.93"/>
+      <stop offset="56%" stop-color="#1e2d34" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#131924" stop-opacity="0.98"/>
+    </linearGradient>
+    <radialGradient id="med-glow" cx="0.3" cy="0.26" r="0.68">
+      <stop offset="0%" stop-color="#acdabd" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#201c2b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="med-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff4e8" stop-opacity="0.72"/>
+      <stop offset="50%" stop-color="#acdabd" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#95d7dd" stop-opacity="0.54"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#med-bg)"/>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#med-glow)"/>
+  <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="15.25" fill="none" stroke="url(#med-rim)" stroke-width="1.5"/>
+  <path d="M25 20.5 L45 32 L25 43.5 Z" fill="#acdabd" fill-opacity="0.88" stroke="#fff4e8" stroke-opacity="0.72" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M25 20.5 L35 26.25 L25 32 Z" fill="#fff4e8" fill-opacity="0.28"/>
+</svg>

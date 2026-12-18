@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="not-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5e4b4c" stop-opacity="0.94"/>
+      <stop offset="56%" stop-color="#2c2436" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#191524" stop-opacity="0.98"/>
+    </linearGradient>
+    <radialGradient id="not-glow" cx="0.28" cy="0.22" r="0.7">
+      <stop offset="0%" stop-color="#f5d49e" stop-opacity="0.40"/>
+      <stop offset="100%" stop-color="#201c2b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="not-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff4e8" stop-opacity="0.76"/>
+      <stop offset="50%" stop-color="#efc4a6" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#d3aff7" stop-opacity="0.44"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#not-bg)"/>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#not-glow)"/>
+  <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="15.25" fill="none" stroke="url(#not-rim)" stroke-width="1.5"/>
+  <rect x="19" y="15" width="26" height="34" rx="5" fill="#fff4e8" fill-opacity="0.16" stroke="#fff4e8" stroke-opacity="0.64" stroke-width="1.4"/>
+  <line x1="25" y1="25" x2="39" y2="25" stroke="#efc4a6" stroke-width="2.5" stroke-linecap="round"/>
+  <line x1="25" y1="32" x2="39" y2="32" stroke="#eee8fc" stroke-opacity="0.82" stroke-width="2.2" stroke-linecap="round"/>
+  <line x1="25" y1="39" x2="34" y2="39" stroke="#eee8fc" stroke-opacity="0.60" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

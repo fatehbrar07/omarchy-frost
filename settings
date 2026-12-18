@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Frost Settings and control center. No network service or persistent process."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import threading
+
+sys.dont_write_bytecode = True
+import appearance
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+
+ROOT = Path(__file__).resolve().parent
+prefs = appearance.load()
+style = Gtk.CssProvider()
+style.load_from_data(
+    b"""
+window, notebook, stack, header {background:#201c2b;color:#eee8fc}
+label {color:#eee8fc}
+button,entry,combobox {background:#383146;color:#fff4e8;border:1px solid #635975;border-radius:10px;padding:7px}
+button:hover,button:checked {background:#584860}
+button.primary,highlight {background:#efc4a6;color:#201c2b}
+button.primary label {color:#201c2b}
+#sample {background-image:url("WALL");background-size:cover;border-radius:14px}
+#pane {padding:18px}
+#status {color:#efc4a6}
+""".replace(b"WALL", (ROOT / "theme/backgrounds/Vesper.png").as_uri().encode())
+)
+Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), style, 700)
+w = Gtk.Window(title="Frost Settings")
+w.set_default_size(650, 560)
+w.connect("destroy", Gtk.main_quit)
+main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=16)
+w.add(main)
+tabs = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+switch = Gtk.StackSwitcher(stack=tabs, halign=Gtk.Align.CENTER)
+main.pack_start(switch, False, False, 0)
+main.pack_start(tabs, True, True, 0)
+status = Gtk.Label(
+    label="Preview only until you apply changes.",
+    wrap=True,
+    name="status",
+    max_width_chars=74,
+)
+main.pack_end(status, False, False, 0)
+
+
+def page(name):
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+    tabs.add_titled(box, name, name)
+    return box
+
+
+def row(box, *widgets):
+    line = Gtk.Box(spacing=8)
+    box.pack_start(line, False, False, 0)
+    for widget in widgets:
+        line.pack_start(widget, True, True, 0)
+
+
+def button(label, func):
+    b = Gtk.Button(label=label)
+    b.connect("clicked", lambda _: func())
+    return b
+
+
+def launch(*argv):
+    try:
+        proc = subprocess.Popen(argv, cwd=ROOT, stderr=subprocess.PIPE, text=True)
+    except OSError as exc:
+        status.set_text(str(exc))
+        return
+    status.set_text("Started " + str(argv[0]).split("/")[-1])
+
+    def watch():
+        _, message = proc.communicate()
+        if proc.returncode:
+            GLib.idle_add(status.set_text, message.strip()[-240:] or "Command failed")
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def action(label, *argv):
+    return button(label, lambda: launch(*argv))
+
+
+glass = page("Appearance")
+sample = Gtk.Box(name="sample", height_request=105)
+pane = Gtk.Label(
+    label="Frost Liquid    /    Vesper", name="pane", margin=18, hexpand=True
+)
+sample.add(pane)
+row(glass, sample)
+preview = Gtk.CssProvider()
+pane.get_style_context().add_provider(preview, 800)
+sliders = {}
+for key, title in zip(
+    appearance.LIMITS,
+    ["Corner radius", "Blur · 0 auto", "Opacity · 0 auto", "Speed %", "Shadow"],
+):
+    scale = Gtk.Scale.new_with_range(
+        Gtk.Orientation.HORIZONTAL, *appearance.LIMITS[key], 1
+    )
+    scale.set_value(prefs[key])
+    scale.set_value_pos(Gtk.PositionType.RIGHT)
+    scale.set_size_request(380, -1)
+    sliders[key] = scale
+    row(glass, Gtk.Label(label=title, xalign=0), scale)
+color = Gdk.RGBA()
+color.parse("#" + prefs["accent"])
+accent = Gtk.ColorButton.new_with_rgba(color)
+power = Gtk.ComboBoxText()
+for key in ["balanced", "performance", "battery"]:
+    power.append(key, key.title())
+power.set_active_id(prefs["power"])
+spring = Gtk.CheckButton(label="Spring motion · Lua")
+spring.set_active(prefs["spring"])
+row(glass, accent, power, spring)
+apps = Gtk.Entry(placeholder_text="App opacity, e.g. firefox=95, code=100")
+apps.set_text(", ".join(f"{k}={v}" for k, v in prefs["apps"].items()))
+row(glass, apps)
+
+
+def values():
+    c = accent.get_rgba()
+    return dict(
+        **{k: int(v.get_value()) for k, v in sliders.items()},
+        power=power.get_active_id(),
+        spring=spring.get_active(),
+        accent="".join(f"{round(v * 255):02x}" for v in (c.red, c.green, c.blue)),
+    )
+
+
+def update(*_):
+    v = values()
+    alpha = (v["opacity"] or 80) / 100
+    preview.load_from_data(
+        f"#pane {{background:rgba(32,28,43,{alpha});border-radius:{v['radius']}px;border:1px solid #{v['accent']};box-shadow:0 3px {v['shadow']}px #181523;}}".encode()
+    )
+
+
+for scale in sliders.values():
+    scale.connect("value-changed", update)
+accent.connect("color-set", update)
+update()
+
+
+def apply(reset=False):
+    previous = appearance.load()
+    try:
+        data = {} if reset else values()
+        if not reset:
+            data["apps"] = {}
+            for pair in apps.get_text().split(","):
+                if pair.strip():
+                    name, n = pair.split("=")
+                    data["apps"][name.strip()] = int(n)
+        appearance.save(data)
+        cli = str(ROOT / "frost")
+        profile = subprocess.check_output([cli, "status"], text=True).strip()
+        result = subprocess.run(
+            [cli, profile if profile != "off" else "frost"],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode:
+            raise ValueError(result.stderr)
+        if reset:
+            for k, scale in sliders.items():
+                scale.set_value(appearance.DEFAULT[k])
+            power.set_active_id("balanced")
+            spring.set_active(False)
+            apps.set_text("")
+            color.parse("#fff2ec")
+            accent.set_rgba(color)
+            update()
+        status.set_text("Applied " + result.stdout.strip())
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        appearance.save(previous)
+        status.set_text(str(exc)[:240])
+
+
+save = button("Apply", apply)
+save.get_style_context().add_class("primary")
+row(
+    glass,
+    button("Defaults", lambda: apply(True)),
+    action("Effects off", "./frost", "off"),
+    save,
+)
+control = page("Controls")
+row(
+    control,
+    *[
+        action(k, "omarchy-shell", "shell", "toggle", "omarchy." + v)
+        for k, v in [
+            ("Wi-Fi", "network"),
+            ("Bluetooth", "bluetooth"),
+            ("Audio", "audio"),
+        ]
+    ],
+)
+row(
+    control,
+    *[
+        action(k, "omarchy-audio-output-volume", v)
+        for k, v in [("Quieter", "lower"), ("Mute", "mute-toggle"), ("Louder", "raise")]
+    ],
+)
+row(
+    control,
+    action("Dim", "omarchy-brightness-display", "5%-"),
+    action("Brighten", "omarchy-brightness-display", "+5%"),
+)
+row(
+    control,
+    action(
+        "Glass terminal", "foot", "--app-id=frost-foot", "-o", "colors-dark.alpha=0.76"
+    ),
+    action("Glass dock", "./dock/run"),
+)
+row(
+    control,
+    action("Daylight now", "./adaptive/run", "apply"),
+    action("Schedule", "./adaptive/run", "start"),
+    action("Stop schedule", "./adaptive/run", "stop"),
+)
+row(
+    control,
+    action("Search", "./productivity/run", "search"),
+    action("Overview", "./productivity/run", "overview"),
+    action("Tile workspace", "./productivity/run", "tile"),
+)
+row(control, action("Restore desktop", "./liquid", "restore"))
+ai = page("Assistant")
+row(ai, Gtk.Label(label="Optional tools · Review data before sharing with Hermes."))
+for group in [
+    (("Ask Hermes", "palette"), ("Region", "screen")),
+    (("Agent status", "agents"), ("Window context", "sidebar")),
+    (("Dictate", "voice"), ("Find documents", "semantic")),
+]:
+    row(ai, *[action(label, "./assistant/run", cmd) for label, cmd in group])
+w.show_all()
+if "--smoke-test" in sys.argv:
+    GLib.timeout_add(400, Gtk.main_quit)
+Gtk.main()
