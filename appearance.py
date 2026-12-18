@@ -80,9 +80,22 @@ def customize(body, kind, profile, p):
         body = body.replace("blur = true", "blur = false")
         active = inactive = 1
     alpha = f"{active:g} override {inactive:g} override 1 override"
-    body = body.replace("@ALPHA@", alpha).replace("@SIZE@", str(size))
+    hg_enabled = "false" if p["power"] == "battery" else "true"
+    hg_passes = "1" if p["power"] != "balanced" else "3"
+    hg_chroma = "0.0" if p["power"] != "balanced" else "0.55"
+    hg_blur = f"{max(0.5, size * 0.36):.2f}"
+    body = (
+        body.replace("@ALPHA@", alpha)
+        .replace("@SIZE@", str(size))
+        .replace("@GLASS_OPACITY@", f"{active:g}")
+        .replace("@HG_ENABLED@", hg_enabled)
+        .replace("@HG_PASSES@", hg_passes)
+        .replace("@HG_CHROMA@", hg_chroma)
+        .replace("@HG_BLUR@", hg_blur)
+    )
     body = body.replace("rounding = 18", f"rounding = {p['radius']}")
     body = body.replace("fff2eccc", p["accent"] + "cc")
+    body = body.replace("fff2ecff", p["accent"] + "ff")
     body = body.replace("range = 24", f"range = {p['shadow'] or 1}")
     if not p["shadow"] or p["power"] == "performance":
         body = re.sub(r"(shadow =? ?\{\s*enabled = )true", r"\g<1>false", body)

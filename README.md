@@ -1,8 +1,17 @@
-# Frost Liquid 3.0 for Omarchy
+# Frost Liquid 4.0 for Omarchy
 
-Frost gives tiled and floating apps a blurred backdrop, continuous rounded corners (18 px default), a one-pixel champagne and lavender rim, and soft shadows. Windows ease in from 94% scale (with optional spring physics on Hyprland Lua), settle when moved, and fade out on close. Workspace changes slide a short distance while fading.
+Frost brings Apple-style Liquid Glass optics to Omarchy — combining a real GLSL 450 offscreen renderer powered by [`SaMaili/liquid-glass-renderer`](https://github.com/SaMaili/liquid-glass-renderer) (MIT), guarded [`hyprnux/hyprglass`](https://github.com/hyprnux/hyprglass) compositor support for live lens refraction / chromatic aberration / Fresnel highlights on Hyprland 0.57+, and a full desktop theme with continuous rounded corners, soft shadows, and fluid animations.
 
-Version 3.0 adds a Settings & Control Center app, per-app opacity overrides, power modes, background-only terminal translucency, a standalone floating glass dock, adaptive wallpaper lighting, a productivity suite, opt-in shortcuts, and opt-in Hermes assistant tools.
+Version 4.0 builds on the Settings & Control Center app, per-app opacity overrides, power modes, background-only terminal translucency, standalone floating glass dock, adaptive wallpaper lighting, productivity suite, opt-in shortcuts, and opt-in Hermes assistant tools.
+
+## Real Apple-style Liquid Glass optics (v4.0)
+
+Stock Hyprland `decoration.blur` only blurs and tints a flat rectangle. To match the optical look of [`SaMaili/liquid-glass-renderer`](https://github.com/SaMaili/liquid-glass-renderer), Frost 4.0 adds two real rendering layers:
+
+1. **Offscreen GLSL 450 Liquid Glass engine (`liquid-glass/`):** Rust binary (`frost-liquid-render`) linked to `liquid-glass-core` (MIT, pinned commit `255d1a1412f5eae789fd0a5bf3444fd57b378b59`). Renders curved-lens SDF displacement, 7-tap spectral chromatic aberration, AgX2 blur mip pyramids, directional Fresnel specular rim lobes, ring shadows, continuous superellipse corners, `sdfUnion` merging, and refracting `GlyphField` clock digits over any wallpaper via EGL / OpenGL 4.5 (including Mesa `llvmpipe`). See [liquid-glass/README.md](liquid-glass/README.md).
+2. **Live Hyprland 0.57 lens refraction (`hyprnux/hyprglass`):** `glass.lua.in` includes a guarded `if hl.plugin and hl.plugin.hyprglass then ... end` block that configures thick curved lens edges (`edge_height = 28`, `edge_thickness_px = 18`), `fresnel_reflection`, `chromatic_aberration`, directional `specular_strength`, lit `bevel_*` borders, `focus_light`, overlapping `frost` blur, `adaptive_contrast = 4.5`, and dedicated presets for `frost-dock`, `omarchy-bar`, and `quickshell`. Power modes (`performance` / `battery`) automatically dial down passes/dispersion or disable `hyprglass`. Run `./install-hyprglass --check` (then `--hyprpm` or `--build`) on your Omarchy 4 desktop to enable it — when `hyprglass` is not installed, Frost falls back cleanly to stock Hyprland blur with zero errors.
+
+The standalone Quickshell dock ([dock/DockSurface.qml](dock/DockSurface.qml)) and [preview.html](preview.html) also upgrade to multi-layer specular lobes, chromatic edge hairlines, dual ambient/contact shadow stacks, and (in HTML) SVG `<feDisplacementMap>` edge refraction.
 
 ## Full desktop on Omarchy 4.6.1
 
@@ -79,6 +88,8 @@ python3 adaptive/test_adaptive.py
 python3 productivity/tests/test_productivity.py
 python3 -m unittest assistant/tests/test_assistant.py
 node dock/tests/test_dock.mjs
+cargo build --release --manifest-path liquid-glass/Cargo.toml
+./install-hyprglass --check
 omarchy-plugin-validate .    # Omarchy 4
 tests/verify.sh lua          # Hyprland with Lua, or use conf on 0.54
 ./frost print --profile mist --format lua

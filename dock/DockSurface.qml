@@ -213,36 +213,46 @@ PanelWindow {
     }
   }
 
-  // Ambient soft drop shadow stack beneath the floating glass shelf.
+  // Ambient + tight contact drop shadow stack beneath the floating glass shelf.
+  Rectangle {
+    x: shelfFrame.x - 8
+    y: shelfFrame.y + 12
+    width: shelfFrame.width + 16
+    height: shelfFrame.height + 6
+    radius: shelfFrame.radius + 8
+    color: DockModel.formatQmlColor("#080510", surface.tokens.shadowAlpha * 0.42)
+  }
+
   Rectangle {
     x: shelfFrame.x - 4
-    y: shelfFrame.y + 8
+    y: shelfFrame.y + 7
     width: shelfFrame.width + 8
     height: shelfFrame.height + 2
     radius: shelfFrame.radius + 4
-    color: DockModel.formatQmlColor("#0d0918", surface.tokens.shadowAlpha * 0.55)
+    color: DockModel.formatQmlColor("#0d0918", surface.tokens.shadowAlpha * 0.50)
   }
 
   Rectangle {
     x: shelfFrame.x - 1
-    y: shelfFrame.y + 3
+    y: shelfFrame.y + 2
     width: shelfFrame.width + 2
     height: shelfFrame.height
     radius: shelfFrame.radius + 1
-    color: DockModel.formatQmlColor("#0d0918", surface.tokens.shadowAlpha * 0.42)
+    color: DockModel.formatQmlColor("#0d0918", surface.tokens.shadowAlpha * 0.36)
   }
 
-  // Floating frosted glass shelf.
+  // Floating Apple-style Liquid Glass capsule shelf.
   Rectangle {
     id: shelfFrame
     x: trackFrame.x + surface.layout.leftEdge - surface.shelfPadX
     y: surface.height - surface.bottomMargin - surface.shelfHeight
     width: surface.layout.totalWidth + surface.shelfPadX * 2
     height: surface.shelfHeight
-    radius: 22
-    color: DockModel.formatQmlColor(surface.tokens.background, surface.tokens.shelfAlpha)
+    radius: 26
+    clip: true
+    color: DockModel.formatQmlColor(surface.tokens.background, surface.tokens.shelfAlpha * 0.88)
     border.width: 1
-    border.color: DockModel.formatQmlColor(surface.tokens.rim, surface.tokens.rimAlpha)
+    border.color: DockModel.formatQmlColor("#ffffff", Math.min(0.45, surface.tokens.rimAlpha * 0.85))
 
     Behavior on x {
       enabled: !surface.reducedMotion
@@ -254,24 +264,64 @@ PanelWindow {
     }
 
     gradient: Gradient {
-      GradientStop { position: 0.0; color: DockModel.formatQmlColor(surface.tokens.surface, surface.tokens.shelfAlpha) }
-      GradientStop { position: 0.52; color: DockModel.formatQmlColor(surface.tokens.background, surface.tokens.shelfAlpha) }
-      GradientStop { position: 1.0; color: DockModel.formatQmlColor(surface.tokens.darkerBackground, Math.min(0.96, surface.tokens.shelfAlpha + 0.06)) }
+      GradientStop { position: 0.0; color: DockModel.formatQmlColor("#ffffff", 0.20) }
+      GradientStop { position: 0.14; color: DockModel.formatQmlColor(surface.tokens.surface, surface.tokens.shelfAlpha * 0.84) }
+      GradientStop { position: 0.56; color: DockModel.formatQmlColor(surface.tokens.background, surface.tokens.shelfAlpha * 0.72) }
+      GradientStop { position: 0.90; color: DockModel.formatQmlColor(surface.tokens.darkerBackground, Math.min(0.92, surface.tokens.shelfAlpha * 0.86)) }
+      GradientStop { position: 1.0; color: DockModel.formatQmlColor(surface.tokens.highlight, 0.18) }
     }
 
-    // Crisp champagne inner top highlight rim.
+    // Top optical specular lobe (key light from above-left).
     Rectangle {
       anchors.top: parent.top
       anchors.topMargin: 1
       anchors.left: parent.left
-      anchors.leftMargin: 22
+      anchors.leftMargin: 18
       anchors.right: parent.right
-      anchors.rightMargin: 22
+      anchors.rightMargin: 18
+      height: 1.5
+      radius: 1
+      gradient: Gradient {
+        orientation: Gradient.Horizontal
+        GradientStop { position: 0.0; color: "transparent" }
+        GradientStop { position: 0.22; color: DockModel.formatQmlColor("#d3aff7", 0.42) }
+        GradientStop { position: 0.48; color: DockModel.formatQmlColor("#fff7ef", Math.min(0.95, surface.tokens.highlightAlpha + 0.28)) }
+        GradientStop { position: 0.78; color: DockModel.formatQmlColor("#efc4a6", 0.40) }
+        GradientStop { position: 1.0; color: "transparent" }
+      }
+    }
+
+    // Subtle upper dome lens sheen.
+    Rectangle {
+      anchors.top: parent.top
+      anchors.topMargin: 2
+      anchors.left: parent.left
+      anchors.leftMargin: 6
+      anchors.right: parent.right
+      anchors.rightMargin: 6
+      height: Math.round(parent.height * 0.42)
+      radius: 22
+      gradient: Gradient {
+        GradientStop { position: 0.0; color: DockModel.formatQmlColor("#ffffff", 0.11) }
+        GradientStop { position: 1.0; color: "transparent" }
+      }
+    }
+
+    // Bottom chromatic bounce hairline.
+    Rectangle {
+      anchors.bottom: parent.bottom
+      anchors.bottomMargin: 1
+      anchors.left: parent.left
+      anchors.leftMargin: 26
+      anchors.right: parent.right
+      anchors.rightMargin: 26
       height: 1
       gradient: Gradient {
         orientation: Gradient.Horizontal
         GradientStop { position: 0.0; color: "transparent" }
-        GradientStop { position: 0.5; color: DockModel.formatQmlColor(surface.tokens.highlight, surface.tokens.highlightAlpha) }
+        GradientStop { position: 0.30; color: DockModel.formatQmlColor("#adbef8", 0.30) }
+        GradientStop { position: 0.55; color: DockModel.formatQmlColor("#ffffff", 0.26) }
+        GradientStop { position: 0.80; color: DockModel.formatQmlColor("#efc4a6", 0.28) }
         GradientStop { position: 1.0; color: "transparent" }
       }
     }

@@ -51,6 +51,24 @@ class AppearanceTest(unittest.TestCase):
         self.assertIn("frostSpring", self.render(spring=True))
         self.assertNotIn("frostSpring", self.render("conf", spring=True))
 
+    def test_hyprglass(self):
+        balanced = self.render("lua", accent="aabbcc")
+        self.assertIn("if hl.plugin and hl.plugin.hyprglass then", balanced)
+        self.assertIn("bevel_color = 0xaabbccff", balanced)
+        self.assertIn("focus_light_color = 0xaabbcccc", balanced)
+        self.assertIn("blur_iterations = 3", balanced)
+        self.assertIn('hg.layer("frost-dock"', balanced)
+        self.assertNotIn("@", balanced)
+
+        perf = self.render("lua", power="performance")
+        self.assertIn("blur_iterations = 1", perf)
+        self.assertIn("chromatic_aberration = 0.0", perf)
+        self.assertIn("enabled = true", perf)
+
+        battery = self.render("lua", power="battery")
+        self.assertIn("layers = { enabled = false }", battery)
+        self.assertNotIn("enabled = true", battery)
+
 
 if __name__ == "__main__":
     unittest.main()

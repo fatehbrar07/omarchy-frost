@@ -1,0 +1,13 @@
+[package]
+name = "frost-liquid-render"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Apple-style Liquid Glass offscreen renderer for Omarchy Frost using SaMaili/liquid-glass-renderer (MIT)"
+
+[dependencies]
+liquid-glass-core = { git = "https://github.com/SaMaili/liquid-glass-renderer", rev = "255d1a1412f5eae789fd0a5bf3444fd57b378b59" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+[profile.release]
+lto = "thin"

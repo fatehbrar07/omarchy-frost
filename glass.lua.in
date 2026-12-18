@@ -38,3 +38,64 @@ motion("workspaces", 3.8, "slidefade 14%")
 if not light and not package.loaded["no-animations"] then
   hl.layer_rule({ match = { namespace = "^frost-dock$" }, blur = true, ignore_alpha = 0.3 })
 end
+
+-- Real optical Liquid Glass (curved lens edge, chromatic aberration, Fresnel rim,
+-- specular highlight, local contrast) when hyprnux/hyprglass is loaded.
+if hl.plugin and hl.plugin.hyprglass then
+  local hg = hl.plugin.hyprglass
+  hg.config({
+    enabled = @HG_ENABLED@,
+    default_theme = "dark",
+    default_preset = "frost_glass",
+    manage_window_blur = true,
+    skip_opaque_windows = true,
+    blur_fold = true,
+    layers = { enabled = @HG_ENABLED@ },
+  })
+  hg.preset("frost_glass", {
+    blur_strength = @HG_BLUR@,
+    blur_iterations = @HG_PASSES@,
+    noise_strength = 0.08,
+    refraction_strength = 0.85,
+    chromatic_aberration = @HG_CHROMA@,
+    edge_thickness_px = 18,
+    edge_height = 28,
+    fresnel_reflection = 0.35,
+    fresnel_strength = 0.72,
+    fresnel_tint = 0.35,
+    specular_strength = 0.90,
+    specular_angle = 330.0,
+    bevel_strength = 0.55,
+    bevel_size = 2.0,
+    bevel_color = 0xfff2ecff,
+    bevel_angle = 320.0,
+    bevel_shadow = 0.28,
+    glass_opacity = @GLASS_OPACITY@,
+    focus_light = 0.45,
+    focus_light_color = 0xfff2eccc,
+    frost = 0.40,
+    frost_blur = 2.0,
+    adaptive_mode = "local",
+    adaptive_contrast = 4.5,
+  })
+  hg.preset("frost_dock", {
+    inherits = "frost_glass",
+    edge_thickness_px = 14,
+    edge_height = 24,
+    refraction_strength = 0.95,
+    chromatic_aberration = @HG_CHROMA@,
+    bevel_strength = 0.70,
+    specular_strength = 0.95,
+  })
+  hg.preset("frost_bar", {
+    inherits = "frost_glass",
+    edge_thickness_px = 10,
+    edge_height = 18,
+    refraction_strength = 0.70,
+    chromatic_aberration = @HG_CHROMA@,
+    blur_strength = 1.6,
+  })
+  hg.layer("frost-dock", { preset = "frost_dock", mask_threshold = 0.25 })
+  hg.layer("omarchy-bar", { preset = "frost_bar", mask_threshold = 0.05 })
+  hg.layer("quickshell", { preset = "frost_bar", mask_threshold = 0.1 })
+end
