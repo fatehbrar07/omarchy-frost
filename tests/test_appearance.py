@@ -51,6 +51,28 @@ class AppearanceTest(unittest.TestCase):
         self.assertIn("frostSpring", self.render(spring=True))
         self.assertNotIn("frostSpring", self.render("conf", spring=True))
 
+    def test_crisp_default_and_legacy(self):
+        for fmt in ("lua", "conf"):
+            crisp = self.render(fmt)
+            self.assertIn("1 override 1 override 1 override", crisp)
+            self.assertNotIn("0.8 override", crisp)
+            legacy = self.render(fmt, whole_window=True)
+            self.assertIn("0.8 override 0.74 override 1 override", legacy)
+        self.assertIn("glass_opacity = 1,", self.render("lua"))
+        self.assertIn("glass_opacity = 0.8,", self.render("lua", whole_window=True))
+        self.assertEqual(
+            appearance.bg_alpha("mist", appearance.validate({})), 0.64
+        )
+        self.assertEqual(
+            appearance.bg_alpha("frost", appearance.validate({"opacity": 72})), 0.72
+        )
+        self.assertIsNone(
+            appearance.bg_alpha("frost", appearance.validate({"whole_window": True}))
+        )
+        self.assertIsNone(
+            appearance.bg_alpha("frost", appearance.validate({"power": "battery"}))
+        )
+
     def test_hyprglass(self):
         balanced = self.render("lua", accent="aabbcc")
         self.assertIn("if hl.plugin and hl.plugin.hyprglass then", balanced)

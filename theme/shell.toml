@@ -1,7 +1,7 @@
 
 [bar]
 background = "#201c2b"
-background-alpha = 0.62
+background-alpha = 0.36
 text = "#eee8fc"
 active = "#fa939c"
 scale-with-font = true
@@ -17,7 +17,7 @@ normal-color = "#eee8fc"
 normal-fill-alpha = 0.04
 normal-border = "#eee8fc"
 normal-border-width = 1
-normal-border-alpha = 0.4
+normal-border-alpha = 0.58
 hover-cursor-color = "#eee8fc"
 hover-cursor-fill-alpha = 0.08
 hover-cursor-border = "#eee8fc"
@@ -45,76 +45,76 @@ base-size = 12
 
 [popups]
 background = "#201c2b"
-background-alpha = 0.81
+background-alpha = 0.54
 text = "#eee8fc"
 border = "hyprland.active-border"
-border-alpha = 0.55
+border-alpha = 0.72
 
 [tooltip]
 background = "#201c2b"
-background-alpha = 0.9
+background-alpha = 0.68
 text = "#eee8fc"
 border = "hyprland.active-border-foreground"
-border-alpha = 0.55
+border-alpha = 0.72
 
 [notifications]
 background = "#201c2b"
-background-alpha = 0.84
+background-alpha = 0.56
 text = "#eee8fc"
 border = "hyprland.active-border"
-border-alpha = 0.55
+border-alpha = 0.72
 countdown = "#efc4a6"
 
 [launcher]
 background = "#201c2b"
-background-alpha = 0.78
+background-alpha = 0.46
 text = "#eee8fc"
 border = "hyprland.active-border-foreground"
-border-alpha = 0.55
+border-alpha = 0.74
 scrim = "#201c2b"
-scrim-alpha = 0.23
+scrim-alpha = 0.16
 selected-background = "#eee8fc"
-selected-background-alpha = 0.15
+selected-background-alpha = 0.18
 selected-text = "#efc4a6"
 selected-border = "hyprland.active-border-foreground"
-selected-border-alpha = 0.25
+selected-border-alpha = 0.42
 
 [menu]
 background = "#201c2b"
-background-alpha = 0.79
+background-alpha = 0.48
 text = "#eee8fc"
 border = "hyprland.active-border-foreground"
-border-alpha = 0.55
+border-alpha = 0.74
 scrim = "#201c2b"
-scrim-alpha = 0.23
+scrim-alpha = 0.16
 selected-background = "#eee8fc"
-selected-background-alpha = 0.15
+selected-background-alpha = 0.18
 selected-text = "#efc4a6"
 selected-border = "hyprland.active-border-foreground"
-selected-border-alpha = 0.25
+selected-border-alpha = 0.42
 
 [polkit]
 background = "#201c2b"
-background-alpha = 0.96
+background-alpha = 0.76
 text = "#eee8fc"
 text-error = "#fa939c"
 border = "hyprland.active-border"
 border-error = "#fa939c"
-border-alpha = 0.55
+border-alpha = 0.74
 scrim = "#201c2b"
-scrim-alpha = 0.5
+scrim-alpha = 0.36
 accent = "#efc4a6"
 
 [lock]
 background = "#201c2b"
-background-alpha = 0.88
+background-alpha = 0.58
 text = "#eee8fc"
-placeholder = "#a8a3b5"
+placeholder = "#d0c9df"
 text-error = "#fa939c"
 border = "hyprland.active-border"
 border-active = "hyprland.active-border"
 border-error = "#fa939c"
-border-alpha = 0.55
+border-alpha = 0.74
 selection = "#efc4a6"
 selection-alpha = 0.45
 

@@ -19,6 +19,7 @@ DEFAULT = dict(
     accent="fff2ec",
     power="balanced",
     spring=False,
+    whole_window=False,
     apps={},
 )
 LIMITS = dict(
@@ -36,6 +37,7 @@ def validate(values):
     if (
         p["power"] not in ("balanced", "performance", "battery")
         or type(p["spring"]) is not bool
+        or type(p["whole_window"]) is not bool
     ):
         raise ValueError("Invalid power or motion setting")
     if not isinstance(p["accent"], str) or not re.fullmatch(
@@ -66,6 +68,15 @@ def save(values):
     os.replace(tmp.name, FILE)
 
 
+def bg_alpha(profile_name, p):
+    """Return background-only opacity for terminals/GTK4, or None when disabled."""
+    if p["power"] == "battery" or p["whole_window"] or profile_name == "off":
+        return None
+    if p["opacity"]:
+        return max(0.2, p["opacity"] / 100)
+    return {"mist": 0.64, "frost": 0.76, "ink": 0.88}[profile_name]
+
+
 def customize(body, kind, profile, p):
     active, inactive, size = profile
     if p["opacity"]:
@@ -79,7 +90,14 @@ def customize(body, kind, profile, p):
         body = body.replace("enabled = true", "enabled = false")
         body = body.replace("blur = true", "blur = false")
         active = inactive = 1
-    alpha = f"{active:g} override {inactive:g} override 1 override"
+    if p["whole_window"]:
+        alpha = f"{active:g} override {inactive:g} override 1 override"
+        glass_opacity = f"{active:g}"
+    else:
+        # Keep text, outlines, icons, and images 100% opaque; translucent
+        # backgrounds are configured separately via surface_glass.py.
+        alpha = "1 override 1 override 1 override"
+        glass_opacity = "1"
     hg_enabled = "false" if p["power"] == "battery" else "true"
     hg_passes = "1" if p["power"] != "balanced" else "3"
     hg_chroma = "0.0" if p["power"] != "balanced" else "0.55"
@@ -87,7 +105,7 @@ def customize(body, kind, profile, p):
     body = (
         body.replace("@ALPHA@", alpha)
         .replace("@SIZE@", str(size))
-        .replace("@GLASS_OPACITY@", f"{active:g}")
+        .replace("@GLASS_OPACITY@", glass_opacity)
         .replace("@HG_ENABLED@", hg_enabled)
         .replace("@HG_PASSES@", hg_passes)
         .replace("@HG_CHROMA@", hg_chroma)

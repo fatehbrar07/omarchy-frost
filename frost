@@ -15,6 +15,7 @@ import time
 
 sys.dont_write_bytecode = True
 import appearance
+import surface_glass
 
 ROOT = Path(__file__).resolve().parent
 HOME = Path.home()
@@ -134,14 +135,18 @@ def apply(path, action):
             raise RuntimeError("Unknown Omarchy transparency mode")
         if old == "off" or (action != "off" and mode != "glassy"):
             previous = mode
+    prefs = appearance.load()
     desired = previous if action == "off" and mode == "glassy" else mode
     if action != "off" and mode != "none":
         desired = "glassy"
     data = None if action == "off" else render(kind, action, previous)
+    surf_alpha = appearance.bg_alpha(action, prefs)
+    surf_backup = surface_glass.snapshot()
     try:
         write(path, data)
         if desired != mode:
             run(HELPER, desired)
+        surface_glass.apply(surf_alpha)
         if live:
             reload_config()
             new_errors = errors() - baseline
@@ -152,12 +157,13 @@ def apply(path, action):
                 and json.loads(
                     run("hyprctl", "-j", "getoption", "decoration:rounding")
                 ).get("int")
-                != appearance.load()["radius"]
+                != prefs["radius"]
             ):
                 raise RuntimeError(
                     "Frost was not loaded or another rule overrides its corners."
                 )
     except BaseException:
+        surface_glass.restore(surf_backup)
         write(path, backup)
         if desired != mode:
             run(HELPER, mode)

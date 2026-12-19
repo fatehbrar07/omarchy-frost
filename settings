@@ -100,7 +100,7 @@ pane.get_style_context().add_provider(preview, 800)
 sliders = {}
 for key, title in zip(
     appearance.LIMITS,
-    ["Corner radius", "Blur · 0 auto", "Opacity · 0 auto", "Speed %", "Shadow"],
+    ["Corner radius", "Blur · 0 auto", "BG opacity · 0 auto", "Speed %", "Shadow"],
 ):
     scale = Gtk.Scale.new_with_range(
         Gtk.Orientation.HORIZONTAL, *appearance.LIMITS[key], 1
@@ -119,7 +119,10 @@ for key in ["balanced", "performance", "battery"]:
 power.set_active_id(prefs["power"])
 spring = Gtk.CheckButton(label="Spring motion · Lua")
 spring.set_active(prefs["spring"])
+whole = Gtk.CheckButton(label="Fade whole window (legacy)")
+whole.set_active(prefs["whole_window"])
 row(glass, accent, power, spring)
+row(glass, whole)
 apps = Gtk.Entry(placeholder_text="App opacity, e.g. firefox=95, code=100")
 apps.set_text(", ".join(f"{k}={v}" for k, v in prefs["apps"].items()))
 row(glass, apps)
@@ -131,6 +134,7 @@ def values():
         **{k: int(v.get_value()) for k, v in sliders.items()},
         power=power.get_active_id(),
         spring=spring.get_active(),
+        whole_window=whole.get_active(),
         accent="".join(f"{round(v * 255):02x}" for v in (c.red, c.green, c.blue)),
     )
 
@@ -174,6 +178,7 @@ def apply(reset=False):
                 scale.set_value(appearance.DEFAULT[k])
             power.set_active_id("balanced")
             spring.set_active(False)
+            whole.set_active(False)
             apps.set_text("")
             color.parse("#fff2ec")
             accent.set_rgba(color)

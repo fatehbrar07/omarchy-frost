@@ -4,7 +4,7 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")"
 id=frost.glass
 target="$HOME/.config/omarchy/plugins/$id"
-files=(appearance.py manifest.json Frost.qml glass.lua.in glass.conf.in frost)
+files=(appearance.py surface_glass.py manifest.json Frost.qml glass.lua.in glass.conf.in frost)
 if [[ ${1:-} == --remove ]]; then
   ./frost off
   if [[ -f $target/.frost-local && ! -L $target && ! -d $target/.git ]]; then
