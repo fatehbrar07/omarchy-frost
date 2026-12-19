@@ -15,7 +15,7 @@ fi
 if (( $# )); then echo "Usage: ./install [--remove]" >&2; exit 2; fi
 ./frost status >/dev/null
 : "${HYPRLAND_INSTANCE_SIGNATURE:?Run this from your Omarchy desktop}"
-if command -v omarchy-plugin-validate >/dev/null; then
+if [[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua" ]] && command -v omarchy-plugin-validate >/dev/null; then
   if [[ -L $target || ( -e $target && ! -f $target/.frost-local ) ]]; then
     echo "Existing plugin at $target. Leaving it untouched." >&2
     exit 1

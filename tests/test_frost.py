@@ -86,12 +86,15 @@ if test $# -eq 0; then cat "$HOME/mode"; else printf %s "$1" > "$HOME/mode"; fi"
         self.cli("--remove", name="install")
         self.assertFalse(target.exists())
 
-    def test_widget_install(self):
+    def stub_widget_tools(self):
         self.stub("omarchy-plugin-validate", 'test -f "$1/Frost.qml"')
         self.stub("omarchy-plugin-list", """echo '[{"id":"frost.glass"}]'""")
         self.stub("omarchy-shell", 'test "$*" = "shell rescanPlugins"')
         self.stub("omarchy-plugin-enable", 'test "$*" = "frost.glass --section right"')
         self.stub("omarchy-plugin-remove", 'test "$*" = "frost.glass --yes"')
+
+    def test_widget_install(self):
+        self.stub_widget_tools()
         for _ in range(2):
             self.cli(name="install")
         widget = self.home / ".config/omarchy/plugins/frost.glass"
@@ -125,6 +128,7 @@ if [ "${0##*/}" = omarchy-dock ] && [ "$2" = glassy ] && [ -e "$HOME/reject-dock
         return current
 
     def test_full_desktop(self):
+        self.stub_widget_tools()
         current = self.desktop()
         self.cli("ink")
         self.cli(name="liquid")

@@ -58,6 +58,9 @@ class AppearanceTest(unittest.TestCase):
         self.assertIn("focus_light_color = 0xaabbcccc", balanced)
         self.assertIn("blur_iterations = 3", balanced)
         self.assertIn('hg.layer("frost-dock"', balanced)
+        self.assertIn('hg.layer("omarchy-dock"', balanced)
+        self.assertIn('hg.layer("pixelperch"', balanced)
+        self.assertIn('hg.layer("omarchy-notifications"', balanced)
         self.assertNotIn("@", balanced)
 
         perf = self.render("lua", power="performance")

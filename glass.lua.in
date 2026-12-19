@@ -96,6 +96,9 @@ if hl.plugin and hl.plugin.hyprglass then
     blur_strength = 1.6,
   })
   hg.layer("frost-dock", { preset = "frost_dock", mask_threshold = 0.25 })
+  hg.layer("omarchy-dock", { preset = "frost_dock", mask_threshold = 0.25 })
   hg.layer("omarchy-bar", { preset = "frost_bar", mask_threshold = 0.05 })
+  hg.layer("pixelperch", { preset = "frost_bar", mask_threshold = 0.1 })
+  hg.layer("omarchy-notifications", { preset = "frost_bar", mask_threshold = 0.1 })
   hg.layer("quickshell", { preset = "frost_bar", mask_threshold = 0.1 })
 end
