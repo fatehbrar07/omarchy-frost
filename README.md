@@ -1,5 +1,9 @@
 # Frost Liquid 4.0 for Omarchy
 
+![Frost Liquid 4.0 Apple-style Liquid Glass showcase (dark, 2x Retina)](assets/apple-liquid-glass.png)
+
+![Standalone dock shelf rendered with RecipeRole::Dock](assets/apple-liquid-glass-dock.png)
+
 Frost brings Apple-style Liquid Glass optics to Omarchy — combining a real GLSL 450 offscreen renderer powered by [`SaMaili/liquid-glass-renderer`](https://github.com/SaMaili/liquid-glass-renderer) (MIT), guarded [`hyprnux/hyprglass`](https://github.com/hyprnux/hyprglass) compositor support for live lens refraction / chromatic aberration / Fresnel highlights on Hyprland 0.57+, and a full desktop theme with continuous rounded corners, soft shadows, and fluid animations.
 
 Version 4.0 builds on the Settings & Control Center app, per-app opacity overrides, power modes, background-only terminal translucency, standalone floating glass dock, adaptive wallpaper lighting, productivity suite, opt-in shortcuts, and opt-in Hermes assistant tools.
